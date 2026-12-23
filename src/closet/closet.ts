@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { mkdirSync } from "node:fs";
-import { mkdir, readFile, writeFile } from "node:fs/promises";
+import { mkdir, readFile, rm, writeFile } from "node:fs/promises";
 import { extname, join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import type { Etiquetador } from "./etiquetador";
@@ -58,7 +58,7 @@ const aPrenda = (fila: Fila): Prenda => ({
 export function abrirCloset({ carpeta, duenoId, fotografo, etiquetador }: OpcionesCloset): Closet {
   const carpetaFotos = join(carpeta, "fotos");
   mkdirSync(carpetaFotos, { recursive: true });
-  const db = new DatabaseSync(join(carpeta, "oufit.db"));
+  const db = new DatabaseSync(join(carpeta, "oufit.db"), { timeout: 5000 });
   db.exec(`
     CREATE TABLE IF NOT EXISTS prendas (
       id TEXT PRIMARY KEY,
@@ -91,17 +91,12 @@ export function abrirCloset({ carpeta, duenoId, fotografo, etiquetador }: Opcion
     };
   }
 
-  async function crearCatalogo(id: string, original: Foto): Promise<string> {
-    return guardarFoto(id, "catalogo", await fotografo.fotografiar(original));
-  }
-
-  /** Nunca rechaza: un fallo deja la prenda en `error` con su original intacta. */
-  async function procesar(id: string, leerOriginal: () => Promise<Foto>): Promise<void> {
+  async function procesar(id: string, archivoOriginal: string): Promise<void> {
     let estado: Estado = "lista";
     let catalogo: string | null = null;
     try {
-      const original = await leerOriginal();
-      catalogo = await crearCatalogo(id, original);
+      const original = await leerFoto(archivoOriginal);
+      catalogo = await guardarFoto(id, "catalogo", await fotografo.fotografiar(original));
       // Las etiquetas son opcionales: si el Etiquetador falla, la prenda termina igual.
       // Las sugerencias todavía no se guardan; eso llega con los tickets 03 y 05.
       await etiquetador
@@ -111,37 +106,40 @@ export function abrirCloset({ carpeta, duenoId, fotografo, etiquetador }: Opcion
       console.error(`No se pudo procesar la prenda ${id}`, causa);
       estado = "error";
     }
-    // Si la app se cerró a mitad de camino, la prenda se retoma al volver a abrirla.
     if (cerrado) return;
     db.prepare(
       "UPDATE prendas SET estado = ?, foto_catalogo = ? WHERE id = ? AND dueno_id = ?",
     ).run(estado, catalogo, id, duenoId);
   }
 
-  async function retomarPendientes(): Promise<void> {
-    const pendientes = db
-      .prepare(
-        "SELECT * FROM prendas WHERE dueno_id = ? AND estado = 'procesando' ORDER BY creada_en",
-      )
-      .all(duenoId) as unknown as Fila[];
-    for (const { id, foto_original } of pendientes) {
-      if (cerrado) return;
-      await procesar(id, () => leerFoto(foto_original));
-    }
+  // Las fotos se procesan de una en una. Lo que quede a medias al cerrar se retoma al abrir.
+  let cola = Promise.resolve();
+  function encolar(id: string, archivoOriginal: string): void {
+    cola = cola
+      .then(() => (cerrado ? undefined : procesar(id, archivoOriginal)))
+      .catch((causa) => console.error(`No se pudo guardar el estado de la prenda ${id}`, causa));
   }
 
-  void retomarPendientes();
+  const pendientes = db
+    .prepare("SELECT * FROM prendas WHERE dueno_id = ? AND estado = 'procesando' ORDER BY creada_en")
+    .all(duenoId) as unknown as Fila[];
+  for (const { id, foto_original } of pendientes) encolar(id, foto_original);
 
   return {
     async agregar(bytes) {
       const original = await reconocerFoto(bytes);
       const id = randomUUID();
       const archivo = await guardarFoto(id, "original", original);
-      db.prepare(
-        "INSERT INTO prendas (id, dueno_id, creada_en, estado, foto_original) VALUES (?, ?, ?, 'procesando', ?)",
-      ).run(id, duenoId, new Date().toISOString(), archivo);
+      try {
+        db.prepare(
+          "INSERT INTO prendas (id, dueno_id, creada_en, estado, foto_original) VALUES (?, ?, ?, 'procesando', ?)",
+        ).run(id, duenoId, new Date().toISOString(), archivo);
+      } catch (causa) {
+        await rm(join(carpetaFotos, id), { recursive: true, force: true });
+        throw causa;
+      }
       const creada = aPrenda(buscar(id)!);
-      void procesar(id, async () => original);
+      encolar(id, archivo);
       return creada;
     },
 

@@ -18,11 +18,11 @@ export function useCloset() {
   const version = useRef(0);
 
   const cargar = useCallback(async () => {
-    const mia = ++version.current;
+    const versionPedida = ++version.current;
     const respuesta = await fetch("/api/prendas", { cache: "no-store" });
     if (!respuesta.ok) throw new Error(`La API respondió ${respuesta.status}`);
     const lista = (await respuesta.json()) as ListaJson;
-    if (mia === version.current) setPrendas(lista.prendas);
+    if (versionPedida === version.current) setPrendas(lista.prendas);
   }, []);
 
   const reintentar = useCallback(() => {
@@ -36,8 +36,20 @@ export function useCloset() {
   useEffect(() => {
     if (!hayPendientes) return;
     // Un corte breve del wifi no merece un aviso: se vuelve a consultar enseguida.
-    const reloj = setInterval(() => cargar().catch(() => {}), CADA_CUANTO_CONSULTAR);
-    return () => clearInterval(reloj);
+    // Cada consulta espera a la anterior, para no amontonarlas si la red va lenta.
+    let reloj: ReturnType<typeof setTimeout>;
+    let activo = true;
+    const programar = () => {
+      reloj = setTimeout(async () => {
+        await cargar().catch(() => {});
+        if (activo) programar();
+      }, CADA_CUANTO_CONSULTAR);
+    };
+    programar();
+    return () => {
+      activo = false;
+      clearTimeout(reloj);
+    };
   }, [hayPendientes, cargar]);
 
   async function subir(foto: File) {

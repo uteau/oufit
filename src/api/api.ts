@@ -1,4 +1,4 @@
-import type { Closet, Prenda } from "@/closet/closet";
+import type { Closet, CualFoto, Prenda } from "@/closet/closet";
 import { FotoNoAdmitida, TIPOS_DE_FOTO } from "@/closet/foto";
 import { MENSAJE_PESO, PESO_MAXIMO, type ErrorJson, type ListaJson, type PrendaJson } from "./contrato";
 
@@ -20,13 +20,35 @@ const aJson = (prenda: Prenda): PrendaJson => ({
 const error = (estado: number, mensaje: string) =>
   Response.json({ error: mensaje } satisfies ErrorJson, { status: estado });
 
+/** Lee el formulario sin pasar del máximo, aunque la petición no anuncie su tamaño. */
+async function leerFormulario(peticion: Request): Promise<FormData | "pesa demasiado" | null> {
+  const limite = PESO_MAXIMO + MARGEN_DEL_FORMULARIO;
+  if (Number(peticion.headers.get("content-length")) > limite) return "pesa demasiado";
+  if (!peticion.body) return null;
+
+  let leidos = 0;
+  const contador = new TransformStream<Uint8Array, Uint8Array>({
+    transform(trozo, control) {
+      leidos += trozo.byteLength;
+      if (leidos > limite) control.error(new Error("La subida pasa del máximo"));
+      else control.enqueue(trozo);
+    },
+  });
+  try {
+    const tipo = peticion.headers.get("content-type") ?? "";
+    return await new Response(peticion.body.pipeThrough(contador), {
+      headers: { "Content-Type": tipo },
+    }).formData();
+  } catch {
+    return leidos > limite ? "pesa demasiado" : null;
+  }
+}
+
 /** La API HTTP de oufit sobre un clóset. No depende de Next.js. */
 export function crearApi(closet: Closet): Api {
   async function subir(peticion: Request) {
-    if (Number(peticion.headers.get("content-length")) > PESO_MAXIMO + MARGEN_DEL_FORMULARIO)
-      return error(413, MENSAJE_PESO);
-
-    const formulario = await peticion.formData().catch(() => null);
+    const formulario = await leerFormulario(peticion);
+    if (formulario === "pesa demasiado") return error(413, MENSAJE_PESO);
     const foto = formulario?.get("foto");
     if (!(foto instanceof File)) return error(400, "Falta la foto. Elige una e inténtalo de nuevo.");
     if (foto.size > PESO_MAXIMO) return error(413, MENSAJE_PESO);
@@ -52,7 +74,7 @@ export function crearApi(closet: Closet): Api {
     return prenda ? Response.json(aJson(prenda)) : error(404, "No encontramos esa prenda.");
   }
 
-  async function servirFoto(id: string, cual: "original" | "catalogo") {
+  async function servirFoto(id: string, cual: CualFoto) {
     const foto = await closet.foto(id, cual);
     if (!foto) return error(404, "No encontramos esa foto.");
     return new Response(foto.bytes, {
@@ -64,7 +86,7 @@ export function crearApi(closet: Closet): Api {
     });
   }
 
-  return async (peticion) => {
+  async function atender(peticion: Request): Promise<Response> {
     const { method: metodo } = peticion;
     const [api, recurso, id, fotos, cual, ...resto] = new URL(peticion.url).pathname
       .split("/")
@@ -78,5 +100,14 @@ export function crearApi(closet: Closet): Api {
         return servirFoto(id, cual);
     }
     return error(404, "Esa dirección no existe.");
+  }
+
+  return async (peticion) => {
+    try {
+      return await atender(peticion);
+    } catch (causa) {
+      console.error("Fallo inesperado en la API", causa);
+      return error(500, "Algo falló en oufit. Inténtalo de nuevo.");
+    }
   };
 }

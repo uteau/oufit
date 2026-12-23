@@ -1,8 +1,10 @@
-/** Lo que la API entrega a la interfaz. Sin dependencias del servidor. */
+import type { Estado } from "@/closet/closet";
+
+/** Lo que la API entrega a la interfaz. Del servidor solo toma tipos. */
 export interface PrendaJson {
   id: string;
   creadaEn: string;
-  estado: "procesando" | "lista" | "error";
+  estado: Estado;
   fotos: { original: string; catalogo: string | null };
 }
 
