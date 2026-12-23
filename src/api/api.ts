@@ -1,0 +1,82 @@
+import type { Closet, Prenda } from "@/closet/closet";
+import { FotoNoAdmitida, TIPOS_DE_FOTO } from "@/closet/foto";
+import { MENSAJE_PESO, PESO_MAXIMO, type ErrorJson, type ListaJson, type PrendaJson } from "./contrato";
+
+/** Lo que el formulario añade alrededor de la foto. */
+const MARGEN_DEL_FORMULARIO = 64 * 1024;
+
+export type Api = (peticion: Request) => Promise<Response>;
+
+const aJson = (prenda: Prenda): PrendaJson => ({
+  id: prenda.id,
+  creadaEn: prenda.creadaEn,
+  estado: prenda.estado,
+  fotos: {
+    original: `/api/prendas/${prenda.id}/fotos/original`,
+    catalogo: prenda.tieneCatalogo ? `/api/prendas/${prenda.id}/fotos/catalogo` : null,
+  },
+});
+
+const error = (estado: number, mensaje: string) =>
+  Response.json({ error: mensaje } satisfies ErrorJson, { status: estado });
+
+/** La API HTTP de oufit sobre un clóset. No depende de Next.js. */
+export function crearApi(closet: Closet): Api {
+  async function subir(peticion: Request) {
+    if (Number(peticion.headers.get("content-length")) > PESO_MAXIMO + MARGEN_DEL_FORMULARIO)
+      return error(413, MENSAJE_PESO);
+
+    const formulario = await peticion.formData().catch(() => null);
+    const foto = formulario?.get("foto");
+    if (!(foto instanceof File)) return error(400, "Falta la foto. Elige una e inténtalo de nuevo.");
+    if (foto.size > PESO_MAXIMO) return error(413, MENSAJE_PESO);
+
+    try {
+      const prenda = await closet.agregar(new Uint8Array(await foto.arrayBuffer()));
+      return Response.json(aJson(prenda), { status: 201 });
+    } catch (causa) {
+      if (!(causa instanceof FotoNoAdmitida)) throw causa;
+      return error(
+        415,
+        "Ese archivo no es una foto que podamos usar. Prueba con una en JPG, PNG o WebP.",
+      );
+    }
+  }
+
+  function listar() {
+    return Response.json({ prendas: closet.listar().map(aJson) } satisfies ListaJson);
+  }
+
+  function consultar(id: string) {
+    const prenda = closet.consultar(id);
+    return prenda ? Response.json(aJson(prenda)) : error(404, "No encontramos esa prenda.");
+  }
+
+  async function servirFoto(id: string, cual: "original" | "catalogo") {
+    const foto = await closet.foto(id, cual);
+    if (!foto) return error(404, "No encontramos esa foto.");
+    return new Response(foto.bytes, {
+      headers: {
+        "Content-Type": TIPOS_DE_FOTO[foto.formato],
+        "Cache-Control": "private, max-age=3600",
+        "X-Content-Type-Options": "nosniff",
+      },
+    });
+  }
+
+  return async (peticion) => {
+    const { method: metodo } = peticion;
+    const [api, recurso, id, fotos, cual, ...resto] = new URL(peticion.url).pathname
+      .split("/")
+      .slice(1);
+
+    if (api === "api" && recurso === "prendas" && resto.length === 0) {
+      if (!id && metodo === "POST") return subir(peticion);
+      if (!id && metodo === "GET") return listar();
+      if (id && !fotos && metodo === "GET") return consultar(id);
+      if (id && fotos === "fotos" && metodo === "GET" && (cual === "original" || cual === "catalogo"))
+        return servirFoto(id, cual);
+    }
+    return error(404, "Esa dirección no existe.");
+  };
+}

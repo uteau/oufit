@@ -1,0 +1,81 @@
+import { mkdtemp, rm } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import sharp from "sharp";
+import { afterEach } from "vitest";
+import { crearApi, type Api } from "@/api/api";
+import type { PrendaJson } from "@/api/contrato";
+import { abrirCloset, type Closet, type OpcionesCloset } from "@/closet/closet";
+import { etiquetadorVacio } from "@/closet/etiquetador";
+import { fotografoSinCambios } from "@/closet/fotografo";
+
+export type { PrendaJson };
+
+const cierres: Array<() => Promise<void>> = [];
+
+afterEach(async () => {
+  for (const cerrar of cierres.splice(0).reverse()) await cerrar();
+});
+
+export async function carpetaTemporal(): Promise<string> {
+  const carpeta = await mkdtemp(join(tmpdir(), "oufit-"));
+  cierres.push(() => rm(carpeta, { recursive: true, force: true }));
+  return carpeta;
+}
+
+/** Levanta la API con base de datos y fotos reales en una carpeta temporal. */
+export async function levantarApi(
+  opciones: Partial<OpcionesCloset> = {},
+): Promise<{ api: Api; carpeta: string; apagar: () => Promise<void> }> {
+  const carpeta = opciones.carpeta ?? (await carpetaTemporal());
+  const closet: Closet = abrirCloset({
+    carpeta,
+    duenoId: "dueno-de-prueba",
+    fotografo: fotografoSinCambios,
+    etiquetador: etiquetadorVacio,
+    ...opciones,
+  });
+  let abierto = true;
+  const apagar = async () => {
+    if (!abierto) return;
+    abierto = false;
+    closet.cerrar();
+  };
+  cierres.push(apagar);
+  return { api: crearApi(closet), carpeta, apagar };
+}
+
+export const pedir = (api: Api, ruta: string, init?: RequestInit) =>
+  api(new Request(`http://oufit.local${ruta}`, init));
+
+export function subir(api: Api, foto: Uint8Array<ArrayBuffer>, nombre = "prenda.jpg") {
+  const cuerpo = new FormData();
+  cuerpo.set("foto", new File([foto], nombre, { type: "image/jpeg" }));
+  return pedir(api, "/api/prendas", { method: "POST", body: cuerpo });
+}
+
+export async function listar(api: Api): Promise<PrendaJson[]> {
+  return ((await (await pedir(api, "/api/prendas")).json()) as { prendas: PrendaJson[] }).prendas;
+}
+
+export async function esperarEstado(api: Api, id: string, estado: PrendaJson["estado"]) {
+  for (let i = 0; i < 200; i++) {
+    const prenda = (await (await pedir(api, `/api/prendas/${id}`)).json()) as PrendaJson;
+    if (prenda.estado === estado) return prenda;
+    await new Promise((r) => setTimeout(r, 5));
+  }
+  throw new Error(`La prenda ${id} no llegó al estado ${estado}`);
+}
+
+const lienzo = (ancho: number, alto: number) =>
+  sharp({ create: { width: ancho, height: alto, channels: 3, background: "#a33" } });
+
+const bytes = (b: Buffer) => new Uint8Array(b);
+
+export const fotoJpg = async () => bytes(await lienzo(40, 30).jpeg().toBuffer());
+export const fotoPng = async () => bytes(await lienzo(40, 30).png().toBuffer());
+export const fotoWebp = async () => bytes(await lienzo(40, 30).webp().toBuffer());
+export const fotoGif = async () => bytes(await lienzo(40, 30).gif().toBuffer());
+/** Como la guarda un celular en vertical: píxeles acostados y una marca de giro. */
+export const fotoGirada = async () =>
+  bytes(await lienzo(40, 30).withMetadata({ orientation: 6 }).jpeg().toBuffer());

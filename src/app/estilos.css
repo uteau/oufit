@@ -1,0 +1,104 @@
+:root {
+  --tinta: #161616;
+  --tinta-suave: #5c5c5c;
+  --papel: #ffffff;
+  --fondo-foto: #f1f1ef;
+  --alerta: #a3180f;
+  --margen: 16px;
+}
+
+* { box-sizing: border-box; margin: 0; }
+
+body {
+  min-height: 100dvh;
+  display: flex;
+  flex-direction: column;
+  background: var(--papel);
+  color: var(--tinta);
+  font: 400 1rem/1.5 system-ui, sans-serif;
+}
+
+h1, h2 { font-family: Didot, "Bodoni MT", "Playfair Display", Georgia, serif; font-weight: 400; }
+h1 { font-size: 2rem; line-height: 1; }
+h2 { font-size: 1.75rem; line-height: 1.15; }
+
+.cabecera, main, .acciones, .barra > p { width: 100%; margin-inline: auto; }
+.cabecera, main { max-width: 1200px; }
+/* La barra ya trae sus márgenes: así queda alineada con la cuadrícula. */
+.acciones, .barra > p { max-width: calc(1200px - 2 * var(--margen)); }
+
+.cabecera {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  padding: 20px var(--margen) 16px;
+}
+.cabecera p, .aviso { color: var(--tinta-suave); }
+
+main { flex: 1; padding: 0 var(--margen) 24px; }
+
+.vacio { max-width: 34rem; padding-top: 12vh; }
+.vacio > p { margin: 12px 0 28px; color: var(--tinta-suave); }
+
+.guia { display: grid; gap: 8px; padding-left: 1.4em; }
+.ayuda { margin-bottom: 16px; }
+.ayuda summary { padding-block: 10px; cursor: pointer; }
+.ayuda .guia { padding-block: 4px 12px; }
+
+.cuadricula {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(150px, 45%), 1fr));
+  gap: 8px;
+  padding: 0;
+  list-style: none;
+}
+@media (min-width: 700px) {
+  :root { --margen: 32px; }
+  .cuadricula { grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: 16px; }
+}
+
+.prenda { position: relative; aspect-ratio: 3 / 4; background: var(--fondo-foto); }
+.prenda img { display: block; width: 100%; height: 100%; object-fit: cover; }
+.prenda[data-estado="procesando"] img { opacity: 0.5; }
+.estado {
+  position: absolute;
+  inset: auto 0 0;
+  padding: 6px 10px;
+  background: var(--papel);
+  font-size: 0.875rem;
+}
+.prenda[data-estado="error"] .estado { color: var(--alerta); }
+
+/* Las acciones quedan al alcance del pulgar. */
+.barra {
+  position: sticky;
+  bottom: 0;
+  padding: 12px var(--margen) calc(12px + env(safe-area-inset-bottom));
+  background: var(--papel);
+  border-top: 1px solid #dededb;
+}
+.barra > p:not(:empty) { padding-bottom: 10px; }
+.error { color: var(--alerta); }
+.subiendo { color: var(--tinta-suave); }
+.acciones { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+
+.boton {
+  position: relative;
+  display: grid;
+  place-items: center;
+  min-height: 52px;
+  padding: 8px 12px;
+  border: 1px solid var(--tinta);
+  background: var(--papel);
+  color: var(--tinta);
+  font: inherit;
+  text-align: center;
+  cursor: pointer;
+}
+.boton.principal { background: var(--tinta); color: var(--papel); }
+.boton input { position: absolute; inset: 0; width: 100%; opacity: 0; cursor: pointer; }
+.boton:has(:disabled) { opacity: 0.5; }
+.boton:focus-visible, .boton:has(:focus-visible), summary:focus-visible {
+  outline: 3px solid #2f6fde;
+  outline-offset: 2px;
+}

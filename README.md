@@ -1,0 +1,83 @@
+# oufit
+
+Tu clóset en fotos: fotografía una prenda con el celular y guárdala. La app corre en tu computadora y se abre desde el celular en el mismo wifi.
+
+## Abrir la app
+
+Necesitas Node.js 24 o posterior.
+
+```bash
+npm install
+npm run build
+npm start
+```
+
+En la computadora, abre <http://localhost:3000>.
+
+## Abrirla desde el celular
+
+El celular y la computadora deben estar en el mismo wifi.
+
+oufit no tiene contraseña: mientras esté encendida, cualquiera en tu wifi puede ver y subir prendas. Úsala solo en una red de confianza.
+
+### Si usas Windows con WSL2: ajuste de red, una sola vez
+
+Requiere Windows 11 22H2 o posterior.
+
+1. En Windows, abre PowerShell **como administrador** y ejecuta `notepad "$env:USERPROFILE\.wslconfig"`. Si pregunta, acepta crear el archivo.
+2. Añade estas líneas y guarda. Si ya existe la sección `[wsl2]`, agrega solo la segunda línea dentro de ella.
+
+   ```ini
+   [wsl2]
+   networkingMode=mirrored
+   ```
+
+3. En la misma ventana de PowerShell, permite las conexiones al puerto 3000:
+
+   ```powershell
+   New-NetFirewallHyperVRule -Name "oufit" -DisplayName "oufit" -Direction Inbound -VMCreatorId '{40E0AC32-46A5-438A-A0B2-2B479E8F2E90}' -Protocol TCP -LocalPorts 3000
+   ```
+
+4. Guarda tu trabajo y reinicia WSL. Esto cierra todo lo que esté abierto en WSL:
+
+   ```powershell
+   wsl --shutdown
+   ```
+
+### Cada vez
+
+1. En WSL, dentro de la carpeta del proyecto, ejecuta `npm start`.
+2. En PowerShell, averigua la dirección de la computadora:
+
+   ```powershell
+   (Get-NetIPConfiguration | Where-Object IPv4DefaultGateway).IPv4Address.IPAddress
+   ```
+
+   Si aparecen varias, usa la del wifi. Suele empezar por `192.168.`.
+3. En el celular, abre `http://DIRECCIÓN:3000`, por ejemplo `http://192.168.1.20:3000`.
+
+### Si no abre en el celular
+
+- Prueba primero `http://localhost:3000` en la computadora. Si ahí tampoco abre, la app no está encendida.
+- Comprueba que el celular usa el wifi y no los datos móviles, y que no es una red de invitados: suelen aislar los dispositivos.
+- Si el modo `mirrored` no funciona en tu equipo, quítalo de `.wslconfig`, ejecuta `wsl --shutdown`, vuelve a iniciar la app y usa esta alternativa en PowerShell como administrador:
+
+  ```powershell
+  $wsl = (wsl hostname -I).Trim().Split(" ")[0]
+  netsh interface portproxy add v4tov4 listenport=3000 listenaddress=0.0.0.0 connectport=3000 connectaddress=$wsl
+  New-NetFirewallRule -DisplayName "oufit" -Direction Inbound -Protocol TCP -LocalPort 3000 -Action Allow
+  ```
+
+  La dirección de WSL puede cambiar al reiniciarlo. Si pasa, repite las dos primeras líneas.
+
+## Tus datos
+
+La base de datos y las fotos se guardan en `datos/`, fuera del control de versiones. Para respaldarlas, cierra la app y copia esa carpeta. Para usar otra ubicación, define la variable `OUFIT_DATOS`.
+
+## Desarrollo
+
+```bash
+npm run dev        # con recarga automática, en http://localhost:3000
+npm test           # pruebas por la API HTTP
+npm run typecheck
+```
