@@ -30,6 +30,12 @@ export function leerEtiquetas(json: string): Etiquetas {
   return Object.fromEntries(etiquetas) as Etiquetas;
 }
 
+/** Los campos que la IA puede llenar: sin valor, y que el dueño no vació a propósito. */
+export function camposPorLlenar(json: string): Campo[] {
+  const filas = JSON.parse(json) as FilaDeEtiqueta[];
+  return CAMPOS.filter((campo) => !filas.some((fila) => fila.campo === campo));
+}
+
 /** La tabla `prendas` ya debe existir. */
 export function crearTablaDeEtiquetas(db: DatabaseSync): void {
   db.exec(`
@@ -47,7 +53,8 @@ export function crearTablaDeEtiquetas(db: DatabaseSync): void {
 /**
  * Quien llama comprueba que la prenda sea del dueño. Él cambia solo los campos presentes,
  * y al fijar una clase fija también su tipo.
- * La IA sustituye todas sus sugerencias, y lo que el dueño ya fijó no lo toca.
+ * La IA sustituye todas sus sugerencias, y lo que el dueño ya fijó no lo toca. Con `soloLoVacio`,
+ * tampoco toca sus sugerencias anteriores.
  * Una clase que no sea del tipo con que queda la prenda se quita, la haya puesto quien la haya puesto.
  */
 export function fijarEtiquetas(
@@ -55,11 +62,13 @@ export function fijarEtiquetas(
   prendaId: string,
   cambios: CambiosDeEtiquetas,
   origen: Origen,
+  { soloLoVacio = false } = {},
 ): void {
   const quitar = db.prepare("DELETE FROM etiquetas WHERE prenda_id = ? AND campo = ?");
   const fijadaPorElDueno = db.prepare(
     "SELECT 1 FROM etiquetas WHERE prenda_id = ? AND campo = ? AND origen = 'dueno'",
   );
+  const conValor = db.prepare("SELECT 1 FROM etiquetas WHERE prenda_id = ? AND campo = ?");
   const poner = db.prepare(
     "INSERT INTO etiquetas (prenda_id, campo, valor, origen) VALUES (?, ?, ?, ?)",
   );
@@ -71,6 +80,7 @@ export function fijarEtiquetas(
       const valor = porFijar[campo];
       if (valor === undefined && origen === "dueno") continue;
       if (origen === "ia" && fijadaPorElDueno.get(prendaId, campo)) continue;
+      if (soloLoVacio && conValor.get(prendaId, campo)) continue;
       quitar.run(prendaId, campo);
       const valores = new Set<string>([valor ?? []].flat());
       if (valores.size === 0 && origen === "dueno") valores.add(VACIADA);

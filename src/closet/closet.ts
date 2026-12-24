@@ -6,7 +6,7 @@ import { DatabaseSync } from "node:sqlite";
 import type { Etiquetador } from "./etiquetador";
 import { comprobarClase, soloAdmitidas, type CambiosDeEtiquetas, type Etiquetas } from "./etiquetas";
 import {
-  COLUMNA_ETIQUETAS, crearTablaDeEtiquetas, fijarEtiquetas, leerEtiquetas,
+  camposPorLlenar, COLUMNA_ETIQUETAS, crearTablaDeEtiquetas, fijarEtiquetas, leerEtiquetas,
 } from "./etiquetas-guardadas";
 import { coincide, type Filtros } from "./filtros";
 import { reconocerFoto, type Foto, type FormatoDeFoto } from "./foto";
@@ -65,6 +65,13 @@ export interface Closet {
    * Falla como `reprocesar`, y lanza `FotoNoAdmitida` como `agregar`.
    */
   reemplazarFoto(id: string, bytes: Uint8Array<ArrayBuffer>): Promise<Prenda | null>;
+  /** Las prendas con campos vacíos que la IA puede llenar. Ninguna si no hay IA. */
+  porCompletar(): string[];
+  /**
+   * Pide a la IA, en segundo plano, solo los campos vacíos de esas prendas.
+   * Devuelve las que quedaron pedidas: omite las que ya no se pueden completar.
+   */
+  completar(ids: string[]): string[];
   /** Elimina la prenda y todas sus fotos, aunque se esté procesando. Dice si existía. */
   borrar(id: string): Promise<boolean>;
   /** No espera al procesamiento en curso: se retoma en la próxima apertura. */
@@ -80,11 +87,15 @@ interface Fila {
   error: string | null;
   /** Cuántas veces se empezó a procesar. */
   intentos: number;
-  /** 1 si falta preguntarle al Etiquetador por la foto de catálogo actual. */
-  por_etiquetar: 0 | 1;
+  /** Si falta preguntarle al Etiquetador por la foto de catálogo actual, y para qué. */
+  por_etiquetar: 0 | typeof SUSTITUIR | typeof COMPLETAR;
   /** JSON de `COLUMNA_ETIQUETAS`. */
   etiquetas: string;
 }
+
+/** Lo que se hace con la respuesta del Etiquetador: cambiar las sugerencias o llenar lo vacío. */
+const SUSTITUIR = 1;
+const COMPLETAR = 2;
 
 const PRENDAS = `SELECT prendas.*, ${COLUMNA_ETIQUETAS} FROM prendas`;
 
@@ -110,7 +121,7 @@ const aPrenda = (fila: Fila): Prenda => ({
     catalogo: fila.foto_catalogo && versionDe(fila.foto_catalogo),
   },
   error: fila.estado === "error" ? (fila.error ?? FALLO_SIN_EXPLICAR) : null,
-  etiquetando: fila.por_etiquetar === 1,
+  etiquetando: fila.por_etiquetar !== 0,
   etiquetas: leerEtiquetas(fila.etiquetas),
 });
 
@@ -224,7 +235,7 @@ export function abrirCloset({ carpeta, duenoId, fotografo, etiquetador }: Opcion
     // Antes de darla por terminada: si la app se cierra aquí, al abrirla se retoma y se completa.
     await quitarFotosViejas(id);
     if (cerrado) return;
-    const porEtiquetar = estado === "lista" ? 1 : 0;
+    const porEtiquetar = estado === "lista" ? SUSTITUIR : 0;
     db.prepare(
       "UPDATE prendas SET estado = ?, error = ?, por_etiquetar = ? WHERE id = ? AND dueno_id = ?",
     ).run(estado, error, porEtiquetar, id, duenoId);
@@ -234,12 +245,16 @@ export function abrirCloset({ carpeta, duenoId, fotografo, etiquetador }: Opcion
   /** Las etiquetas son opcionales: si el Etiquetador falla, la prenda se queda sin sugerencias. */
   async function etiquetar(id: string): Promise<void> {
     if (abandonada(id)) return;
-    const { por_etiquetar, foto_catalogo: archivo } = buscar(id)!;
-    if (!por_etiquetar || !archivo) return;
+    const { por_etiquetar: pedido, foto_catalogo: archivo, etiquetas } = buscar(id)!;
+    if (!pedido || !archivo) return;
+    const terminar = () =>
+      db.prepare("UPDATE prendas SET por_etiquetar = 0 WHERE id = ? AND dueno_id = ?").run(id, duenoId);
+    // El dueño la completó mientras esperaba su turno: no hace falta enviar la foto.
+    if (pedido === COMPLETAR && camposPorLlenar(etiquetas).length === 0) return void terminar();
     /** Si la foto cambió, lo que se sepa de la anterior no sirve: la nueva espera su propio turno. */
     const vigente = () => {
       const fila = abandonada(id) ? undefined : buscar(id);
-      return fila?.por_etiquetar === 1 && fila.foto_catalogo === archivo;
+      return fila?.por_etiquetar === pedido && fila.foto_catalogo === archivo;
     };
     try {
       // Se envía la de catálogo: no lleva lo que había alrededor de la prenda.
@@ -249,13 +264,13 @@ export function abrirCloset({ carpeta, duenoId, fotografo, etiquetador }: Opcion
         const admitidas = soloAdmitidas(sugerencias);
         if (Object.values(admitidas).flat().length === 0)
           console.warn(`Sin sugerencias de la IA para la prenda ${id}: no reconoció ninguna etiqueta.`);
-        fijarEtiquetas(db, id, admitidas, "ia");
+        fijarEtiquetas(db, id, admitidas, "ia", { soloLoVacio: pedido === COMPLETAR });
       }
     } catch (causa) {
       if (!vigente()) return;
       console.error(`No se pudo etiquetar la prenda ${id}`, causa);
     }
-    db.prepare("UPDATE prendas SET por_etiquetar = 0 WHERE id = ? AND dueno_id = ?").run(id, duenoId);
+    terminar();
   }
 
   /** Hace el trabajo de una prenda cada vez. Lo que quede a medias al cerrar se retoma al abrir. */
@@ -277,14 +292,14 @@ export function abrirCloset({ carpeta, duenoId, fotografo, etiquetador }: Opcion
 
   // Van aparte: si la IA tarda en responder, las fotos de las demás prendas no la esperan.
   const encolar = crearCola(procesar, (fila) => fila.estado === "procesando");
-  const encolarEtiquetado = crearCola(etiquetar, (fila) => fila.por_etiquetar === 1);
+  const encolarEtiquetado = crearCola(etiquetar, (fila) => fila.por_etiquetar !== 0);
 
   db.prepare(
     "UPDATE prendas SET estado = 'error', error = ? WHERE dueno_id = ? AND estado = 'procesando' AND intentos >= ?",
   ).run(DEMASIADOS_INTENTOS, duenoId, INTENTOS_MAXIMOS);
   const pendientes = db
     .prepare(
-      "SELECT id, estado FROM prendas WHERE dueno_id = ? AND (estado = 'procesando' OR por_etiquetar = 1) ORDER BY creada_en",
+      "SELECT id, estado FROM prendas WHERE dueno_id = ? AND (estado = 'procesando' OR por_etiquetar <> 0) ORDER BY creada_en",
     )
     .all(duenoId) as unknown as Pick<Fila, "id" | "estado">[];
   for (const { id, estado } of pendientes)
@@ -296,6 +311,18 @@ export function abrirCloset({ carpeta, duenoId, fotografo, etiquetador }: Opcion
     await rm(join(carpetaFotos, id), { recursive: true, force: true });
     db.prepare("DELETE FROM prendas WHERE id = ? AND dueno_id = ?").run(id, duenoId);
   }
+
+  /** Aunque el último proceso fallara: su foto de catálogo anterior sigue valiendo. */
+  function sePuedeCompletar(fila: Fila): boolean {
+    if (etiquetador.inactivo || borrando.has(fila.id) || reemplazando.has(fila.id)) return false;
+    if (fila.estado === "procesando" || fila.por_etiquetar || !fila.foto_catalogo) return false;
+    return camposPorLlenar(fila.etiquetas).length > 0;
+  }
+
+  const todas = () =>
+    db
+      .prepare(`${PRENDAS} WHERE dueno_id = ? ORDER BY creada_en DESC, rowid DESC`)
+      .all(duenoId) as unknown as Fila[];
 
   /** Si la prenda existe. Lanza `PrendaOcupada` si sus fotos ya están cambiando. */
   function sePuedeCambiar(id: string): boolean {
@@ -324,10 +351,7 @@ export function abrirCloset({ carpeta, duenoId, fotografo, etiquetador }: Opcion
     },
 
     listar(filtros) {
-      const filas = db
-        .prepare(`${PRENDAS} WHERE dueno_id = ? ORDER BY creada_en DESC, rowid DESC`)
-        .all(duenoId) as unknown as Fila[];
-      const prendas = filas.map(aPrenda);
+      const prendas = todas().map(aPrenda);
       return filtros ? prendas.filter((p) => coincide(p.etiquetas, filtros)) : prendas;
     },
 
@@ -385,6 +409,21 @@ export function abrirCloset({ carpeta, duenoId, fotografo, etiquetador }: Opcion
       } finally {
         reemplazando.delete(id);
       }
+    },
+
+    porCompletar: () => todas().filter(sePuedeCompletar).map(({ id }) => id),
+
+    completar(ids) {
+      const pedidas = todas().filter((fila) => ids.includes(fila.id) && sePuedeCompletar(fila));
+      for (const { id } of pedidas) {
+        db.prepare("UPDATE prendas SET por_etiquetar = ? WHERE id = ? AND dueno_id = ?").run(
+          COMPLETAR,
+          id,
+          duenoId,
+        );
+        encolarEtiquetado(id);
+      }
+      return pedidas.map(({ id }) => id);
     },
 
     async borrar(id) {

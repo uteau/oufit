@@ -2,7 +2,10 @@ import { PrendaOcupada, type Closet, type CualFoto, type Prenda } from "@/closet
 import { EtiquetaNoAdmitida, leerCambios } from "@/closet/etiquetas";
 import { leerFiltros } from "@/closet/filtros";
 import { FotoNoAdmitida, reducir, TIPOS_DE_FOTO } from "@/closet/foto";
-import { MENSAJE_PESO, PESO_MAXIMO, type ErrorJson, type ListaJson, type PrendaJson } from "./contrato";
+import {
+  MENSAJE_PESO, PESO_MAXIMO,
+  type ErrorJson, type ListaJson, type PorCompletarJson, type PrendaJson,
+} from "./contrato";
 
 /** Lo que el formulario añade alrededor de la foto. */
 const MARGEN_DEL_FORMULARIO = 64 * 1024;
@@ -126,6 +129,17 @@ export function crearApi(closet: Closet): Api {
     return prenda ? Response.json(aJson(prenda), { status: 202 }) : error(404, NO_ESTA);
   }
 
+  /** Solo las prendas que se anunciaron. Responde sin esperar a la IA. */
+  async function completar(peticion: Request) {
+    const datos = (await peticion.json().catch(() => null)) as { prendas?: unknown } | null;
+    const ids = datos?.prendas;
+    if (!Array.isArray(ids) || !ids.every((id) => typeof id === "string"))
+      return error(400, "Falta decir qué prendas completar. Inténtalo de nuevo.");
+    return Response.json({ prendas: closet.completar(ids) } satisfies PorCompletarJson, {
+      status: 202,
+    });
+  }
+
   async function borrar(id: string) {
     return (await closet.borrar(id)) ? new Response(null, { status: 204 }) : error(404, NO_ESTA);
   }
@@ -160,6 +174,11 @@ export function crearApi(closet: Closet): Api {
         return recibirFoto(peticion, 202, (bytes) => closet.reemplazarFoto(id, bytes));
       if (id && parte === "etiquetas" && !cual && metodo === "PATCH") return corregir(peticion, id);
       if (id && parte === "procesamiento" && !cual && metodo === "POST") return reprocesar(id);
+    }
+    if (api === "api" && recurso === "etiquetas" && id === "por-completar" && !parte) {
+      if (metodo === "GET")
+        return Response.json({ prendas: closet.porCompletar() } satisfies PorCompletarJson);
+      if (metodo === "POST") return completar(peticion);
     }
     return error(404, "Esa dirección no existe.");
   }

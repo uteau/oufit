@@ -5,6 +5,7 @@ import { Suspense, useEffect, useRef, type MouseEvent } from "react";
 import type { PrendaJson } from "@/api/contrato";
 import { coincide } from "@/closet/filtros";
 import { BotonDeFoto } from "./boton-de-foto";
+import { CompletarEtiquetas } from "./completar-etiquetas";
 import { DetalleAbierto } from "./detalle";
 import { FiltrosActivos, HojaDeFiltros } from "./filtros";
 import {
@@ -106,6 +107,7 @@ function ClosetAbierto() {
                 <Guia />
               </details>
             </div>
+            <CompletarEtiquetas {...closet} />
             {visibles.length > 0 ? (
               // Sin viñetas, Safari deja de anunciarla como lista si no se dice el rol.
               <ul className="cuadricula" role="list">

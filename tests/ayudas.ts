@@ -70,6 +70,17 @@ export const borrar = (api: Api, id: string) =>
 export const reprocesar = (api: Api, id: string) =>
   pedir(api, `/api/prendas/${id}/procesamiento`, { method: "POST" });
 
+/** Las prendas que la API dice que se pueden completar. */
+export const porCompletar = async (api: Api): Promise<string[]> =>
+  (await (await pedir(api, "/api/etiquetas/por-completar")).json()).prendas;
+
+export const completar = (api: Api, prendas: unknown) =>
+  pedir(api, "/api/etiquetas/por-completar", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ prendas }),
+  });
+
 export function reemplazar(api: Api, id: string, foto: Uint8Array<ArrayBuffer>) {
   const cuerpo = new FormData();
   cuerpo.set("foto", new File([foto], "otra.jpg", { type: "image/jpeg" }));

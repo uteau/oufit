@@ -20,6 +20,11 @@ export interface ListaJson {
   prendas: PrendaJson[];
 }
 
+/** Identificadores de prendas: las que se pueden completar o las que se pide completar. */
+export interface PorCompletarJson {
+  prendas: string[];
+}
+
 export interface ErrorJson {
   error: string;
 }

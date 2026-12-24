@@ -24,7 +24,7 @@ Gemini puede sugerir el tipo, la clase, el color, el estampado, el estilo y las 
 
 **Antes de activarlo, ten en cuenta:**
 
-- **Tus fotos salen de tu computadora.** Cada vez que subes una prenda, la vuelves a procesar o cambias su foto, su foto de catálogo se envía a Google. Con el plan gratuito, Google puede usarla para mejorar sus productos y puede verla una persona ([condiciones](https://aistudio.google.com/docs/terms)). Evita fotos con caras, documentos u otros datos personales.
+- **Tus fotos salen de tu computadora.** Cada vez que subes una prenda, la vuelves a procesar, cambias su foto o completas sus etiquetas, su foto de catálogo se envía a Google. Con el plan gratuito, Google puede usarla para mejorar sus productos y puede verla una persona ([condiciones](https://aistudio.google.com/docs/terms)). Evita fotos con caras, documentos u otros datos personales.
 - **oufit no puede garantizar que sea gratis.** Solo admite modelos con plan gratuito, pero Google los cobra si el proyecto de tu key tiene facturación, y oufit no puede saberlo.
 
 Para activarlo:
@@ -36,7 +36,11 @@ Para activarlo:
 
 La foto de catálogo aparece sin esperar a la IA; las sugerencias llegan después, solas. Mientras tanto, la prenda dice "Buscando sugerencias…" y ya la puedes etiquetar.
 
-Las sugerencias aparecen con borde punteado en el detalle de la prenda. Al tocar una opción, la etiqueta pasa a ser tuya y la IA ya no la cambia. Las clases dependen del tipo: al cambiarlo, la clase que ya no corresponde se quita. Al elegir una clase, su tipo también pasa a ser tuyo. Si las sugerencias no llegan, la terminal donde corre la app dice por qué. Las prendas que ya tenías no se envían solas: completa a mano las etiquetas que les falten. "Volver a procesar" también las pide, pero rehace la foto de catálogo y sustituye las sugerencias anteriores; lo que elegiste tú se conserva. Para desactivarlo, deja `LLM_API_KEY` vacía y reinicia.
+Las sugerencias aparecen con borde punteado en el detalle de la prenda. Al tocar una opción, la etiqueta pasa a ser tuya y la IA ya no la cambia. Las clases dependen del tipo: al cambiarlo, la clase que ya no corresponde se quita. Al elegir una clase, su tipo también pasa a ser tuyo. Si las sugerencias no llegan, la terminal donde corre la app dice por qué. Para desactivarlo, deja `LLM_API_KEY` vacía y reinicia.
+
+Las prendas que ya tenías no se envían solas. Si a alguna le faltan etiquetas, el clóset muestra "Completar etiquetas": dice cuántas fotos enviará a Google y espera tu confirmación. Cada foto gasta una petición de tu cuota. Solo llena los campos vacíos, y no los que vaciaste tú. Si Gemini falla con alguna, puedes repetirlo.
+
+"Volver a procesar" también pide sugerencias, pero rehace la foto de catálogo y sustituye las sugerencias anteriores; lo que elegiste tú se conserva.
 
 ## Abrirla desde el celular
 

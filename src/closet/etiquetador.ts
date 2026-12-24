@@ -5,13 +5,17 @@ import type { Foto } from "./foto";
 export interface Etiquetador {
   /**
    * Lo que devuelve sustituye a todas las sugerencias anteriores: un campo ausente queda vacío.
+   * Si el dueño pidió completar, solo llena los campos vacíos.
    * Con null, o si falla, las anteriores se conservan. Las demás prendas esperan
    * su turno: debe responder en un tiempo acotado. El error queda en el registro: no debe llevar secretos.
    */
   sugerir(foto: Foto): Promise<Sugerencias | null>;
+  /** Si nunca sugiere nada: no tiene sentido ofrecer que complete etiquetas. */
+  readonly inactivo?: boolean;
 }
 
 /** Para usar oufit sin IA: las etiquetas se ponen a mano. */
 export const etiquetadorVacio: Etiquetador = {
   sugerir: async () => null,
+  inactivo: true,
 };
