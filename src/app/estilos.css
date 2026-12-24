@@ -23,10 +23,10 @@ h1, h2 { font-family: Didot, "Bodoni MT", "Playfair Display", Georgia, serif; fo
 h1 { font-size: 2rem; line-height: 1; }
 h2 { font-size: 1.75rem; line-height: 1.15; }
 
-.cabecera, main, .acciones, .barra > p { width: 100%; margin-inline: auto; }
+.cabecera, main, .acciones, .barra > p, .filtros-activos { width: 100%; margin-inline: auto; }
 .cabecera, main { max-width: 1200px; }
 /* La barra ya trae sus márgenes: así queda alineada con la cuadrícula. */
-.acciones, .barra > p { max-width: calc(1200px - 2 * var(--margen)); }
+.acciones, .barra > p, .filtros-activos { max-width: calc(1200px - 2 * var(--margen)); }
 
 .cabecera {
   display: flex;
@@ -91,7 +91,12 @@ main { flex: 1; padding: 0 var(--margen) 24px; }
 .barra > p:not(:empty) { padding-bottom: 10px; }
 .error { color: var(--alerta); }
 .subiendo { color: var(--tinta-suave); }
-.acciones { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+.acciones { display: grid; grid-auto-flow: column; grid-auto-columns: 1fr; gap: 8px; }
+
+/* Se reparten en varias líneas para que se vean todos; si son muchísimos, se desplazan. */
+.filtros-activos { display: flex; flex-wrap: wrap; gap: 8px; max-height: 164px; padding-bottom: 10px; overflow-y: auto; }
+.opcion.activa { background: var(--tinta); border-color: var(--tinta); color: var(--papel); font: inherit; }
+.quitar-filtros { min-height: 44px; padding: 0 10px 0 0; border: 0; background: none; color: inherit; font: inherit; text-decoration: underline; cursor: pointer; }
 
 .boton {
   position: relative;
@@ -110,7 +115,7 @@ main { flex: 1; padding: 0 var(--margen) 24px; }
 .boton input { position: absolute; inset: 0; width: 100%; opacity: 0; cursor: pointer; }
 .boton:disabled, .boton:has(:disabled) { opacity: 0.5; }
 .boton.peligro { border-color: var(--alerta); background: var(--alerta); color: var(--papel); }
-.boton:focus-visible, .miniatura:focus-visible, .prenda a:focus-visible, .opcion:has(:focus-visible), .boton:has(:focus-visible), summary:focus-visible {
+.boton:focus-visible, .miniatura:focus-visible, .filtros-activos button:focus-visible, .prenda a:focus-visible, .opcion:has(:focus-visible), .boton:has(:focus-visible), summary:focus-visible {
   outline: 3px solid #2f6fde;
   outline-offset: 2px;
 }
@@ -159,6 +164,20 @@ html:has(dialog[open]) { overflow: hidden; }
 .datos-detalle .subida { color: var(--tinta-suave); }
 .datos-detalle [role="status"], .datos-detalle .error { margin-top: 8px; }
 .pregunta { max-width: calc(1200px - 2 * var(--margen)); margin: 0 auto 10px; }
+
+/* Los filtros suben desde abajo y dejan ver parte del clóset. */
+.hoja {
+  width: 100%;
+  max-width: 44rem;
+  max-height: 85dvh;
+  margin: auto auto 0;
+  padding: 0;
+  border: 0;
+  background: var(--papel);
+  color: var(--tinta);
+}
+.hoja[open] { display: flex; flex-direction: column; }
+.contenido-hoja { flex: 1; min-height: 0; padding: 0 var(--margen) 20px; overflow-y: auto; }
 
 .etiquetas { display: grid; gap: 22px; margin-top: 22px; }
 .opciones { display: flex; flex-wrap: wrap; gap: 8px; min-width: 0; padding: 0; border: 0; }

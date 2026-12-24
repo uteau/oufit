@@ -8,6 +8,7 @@ import type { CambiosDeEtiquetas, Etiquetas } from "./etiquetas";
 import {
   COLUMNA_ETIQUETAS, crearTablaDeEtiquetas, fijarEtiquetas, leerEtiquetas,
 } from "./etiquetas-guardadas";
+import { coincide, type Filtros } from "./filtros";
 import { reconocerFoto, type Foto, type FormatoDeFoto } from "./foto";
 import { FalloDelFotografo, type Fotografo } from "./fotografo";
 
@@ -43,8 +44,8 @@ export interface Closet {
    * Lanza `FotoNoAdmitida` si los bytes no son una foto admitida.
    */
   agregar(bytes: Uint8Array<ArrayBuffer>): Promise<Prenda>;
-  /** De la más reciente a la más antigua. */
-  listar(): Prenda[];
+  /** De la más reciente a la más antigua. Sin filtros, todas. */
+  listar(filtros?: Filtros): Prenda[];
   consultar(id: string): Prenda | null;
   foto(id: string, cual: CualFoto): Promise<Foto | null>;
   /** Fija etiquetas en nombre del dueño. Devuelve null si la prenda no existe. */
@@ -281,11 +282,12 @@ export function abrirCloset({ carpeta, duenoId, fotografo, etiquetador }: Opcion
       return creada;
     },
 
-    listar() {
+    listar(filtros) {
       const filas = db
         .prepare(`${PRENDAS} WHERE dueno_id = ? ORDER BY creada_en DESC, rowid DESC`)
         .all(duenoId) as unknown as Fila[];
-      return filas.map(aPrenda);
+      const prendas = filas.map(aPrenda);
+      return filtros ? prendas.filter((p) => coincide(p.etiquetas, filtros)) : prendas;
     },
 
     consultar(id) {

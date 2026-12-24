@@ -62,6 +62,11 @@ const NO_ESTA_EN_LA_LISTA: Record<Campo, string> = {
 };
 const enumerar = new Intl.ListFormat("es", { type: "conjunction" });
 
+export const fueraDeLaLista = (campo: Campo) =>
+  new EtiquetaNoAdmitida(
+    `${NO_ESTA_EN_LA_LISTA[campo]} Elige entre ${enumerar.format(VALORES[campo])}.`,
+  );
+
 /** Comprueba datos de fuera. Lanza `EtiquetaNoAdmitida` con el primer problema. */
 export function leerCambios(datos: unknown): CambiosDeEtiquetas {
   if (typeof datos !== "object" || datos === null || Array.isArray(datos))
@@ -72,10 +77,7 @@ export function leerCambios(datos: unknown): CambiosDeEtiquetas {
       throw new EtiquetaNoAdmitida(
         "Solo se pueden corregir el tipo, el color, el estilo y las temporadas.",
       );
-    if (!esAdmitido(campo, valor))
-      throw new EtiquetaNoAdmitida(
-        `${NO_ESTA_EN_LA_LISTA[campo]} Elige entre ${enumerar.format(VALORES[campo])}.`,
-      );
+    if (!esAdmitido(campo, valor)) throw fueraDeLaLista(campo);
   }
   return datos;
 }
