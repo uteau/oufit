@@ -3,6 +3,7 @@ import { crearApi, type Api } from "@/api/api";
 import { abrirCloset } from "@/closet/closet";
 import { etiquetadorVacio } from "@/closet/etiquetador";
 import { crearBirefnet } from "@/closet/birefnet";
+import type { Fotografo } from "@/closet/fotografo";
 import { fotografoDePago } from "@/closet/fotografo-de-pago";
 import { crearFotografoLocal } from "@/closet/fotografo-local";
 
@@ -12,14 +13,27 @@ const DUENO_UNICO = "dueno";
 // En desarrollo Next.js recarga los módulos; guardarla en globalThis evita abrir el clóset dos veces.
 const compartido = globalThis as typeof globalThis & { apiDeOufit?: Api };
 
+function elegirFotografo(carpeta: string): Fotografo {
+  switch (process.env.OUFIT_FOTOGRAFO) {
+    case "pago":
+      return fotografoDePago;
+    // Para las pruebas de navegador: no descarga ni ejecuta el modelo.
+    case "simulado":
+      return { fotografiar: async (original) => original };
+    default:
+      return crearFotografoLocal(crearBirefnet(join(carpeta, "modelos")));
+  }
+}
+
 function abrir(): Api {
   const carpeta = process.env.OUFIT_DATOS || join(process.cwd(), "datos");
-  const fotografo =
-    process.env.OUFIT_FOTOGRAFO === "pago"
-      ? fotografoDePago
-      : crearFotografoLocal(crearBirefnet(join(carpeta, "modelos")));
   return crearApi(
-    abrirCloset({ carpeta, duenoId: DUENO_UNICO, fotografo, etiquetador: etiquetadorVacio }),
+    abrirCloset({
+      carpeta,
+      duenoId: DUENO_UNICO,
+      fotografo: elegirFotografo(carpeta),
+      etiquetador: etiquetadorVacio,
+    }),
   );
 }
 

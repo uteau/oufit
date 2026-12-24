@@ -1,0 +1,121 @@
+import type { Page } from "@playwright/test";
+import sharp from "sharp";
+import { expect, test } from "./app";
+
+const elegir = (page: Page, buffer: Buffer) =>
+  page
+    .getByLabel("Elegir de la galería")
+    .setInputFiles({ name: "prenda.jpg", mimeType: "image/jpeg", buffer });
+
+const foto = (width: number, height: number) =>
+  sharp({ create: { width, height, channels: 3, background: "#a33" } }).jpeg();
+
+const SIN_CONEXION = /No pudimos conectar con oufit/;
+
+test("del clóset vacío a una prenda lista, sin recargar, que sigue ahí al reiniciar", async ({
+  page,
+  app,
+}) => {
+  await page.goto(app.url);
+  await expect(page.getByText("Tu clóset está vacío")).toBeVisible();
+  await expect(page.getByText("superficie lisa que contraste")).toBeVisible();
+  await expect(page.getByLabel("Tomar foto")).toHaveAttribute("capture", "environment");
+
+  await elegir(page, await foto(1200, 1600).toBuffer());
+  await expect(page.getByText("Procesando…")).toBeVisible();
+  await expect(page.getByText("Procesando…")).toBeHidden();
+  await expect(page.getByRole("img")).toHaveCount(1);
+
+  await app.reiniciar();
+  await page.reload();
+  await expect(page.getByText("1 prenda")).toBeVisible();
+});
+
+for (const [nombre, ancho, alto] of [
+  ["vertical", 1200, 1600],
+  ["horizontal", 1600, 1200],
+] as const) {
+  test(`una foto ${nombre} se ve entera y llena su cuadro sin desbordar la pantalla`, async ({
+    page,
+    app,
+  }) => {
+    // Marcas en los cuatro bordes: si la cuadrícula recorta la foto, alguna desaparece.
+    const marcada = await foto(ancho - 200, alto - 200)
+      .extend({ top: 100, bottom: 100, left: 100, right: 100, background: "#00f" })
+      .toBuffer();
+    await page.goto(app.url);
+    await elegir(page, marcada);
+    await expect(page.getByText("1 prenda")).toBeVisible();
+    await expect(page.getByText("Procesando…")).toBeHidden();
+    const imagen = page.getByRole("img");
+    await imagen.evaluate((img: HTMLImageElement) => img.decode());
+
+    const { data, info } = await sharp(await imagen.screenshot())
+      .removeAlpha()
+      .raw()
+      .toBuffer({ resolveWithObject: true });
+    const esMarca = (x: number, y: number) => {
+      const i = (y * info.width + x) * info.channels;
+      return data[i]! < 80 && data[i + 1]! < 80 && data[i + 2]! > 180;
+    };
+    const mitadX = Math.floor(info.width / 2);
+    const mitadY = Math.floor(info.height / 2);
+    const altoVisible = (info.width * alto) / ancho;
+    const arriba = Math.round((info.height - altoVisible) / 2) + 4;
+    expect({
+      izquierda: esMarca(4, mitadY),
+      derecha: esMarca(info.width - 5, mitadY),
+      arriba: esMarca(mitadX, arriba),
+      abajo: esMarca(mitadX, info.height - 1 - arriba),
+    }).toEqual({ izquierda: true, derecha: true, arriba: true, abajo: true });
+
+    const cuadro = (await page.getByRole("listitem").filter({ has: imagen }).boundingBox())!;
+    expect(cuadro.height).toBeCloseTo((await imagen.boundingBox())!.height, 0);
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(390);
+  });
+}
+
+test("una foto tomada con el celular en vertical se ve derecha", async ({ page, app }) => {
+  await page.goto(app.url);
+  await elegir(page, await foto(1600, 1200).withMetadata({ orientation: 6 }).toBuffer());
+  const medidas = await page.getByRole("img").evaluate(async (img: HTMLImageElement) => {
+    await img.decode();
+    return [img.naturalWidth, img.naturalHeight];
+  });
+  expect(medidas).toEqual([1200, 1600]);
+});
+
+test("un archivo rechazado explica por qué", async ({ page, app }) => {
+  await page.goto(app.url);
+  await elegir(page, Buffer.from("no soy una foto"));
+  await expect(page.getByText("no es una foto que podamos usar")).toBeVisible();
+  await elegir(page, Buffer.alloc(21 * 1024 * 1024));
+  await expect(page.getByText("La foto pesa demasiado. El máximo es 20 MB.")).toBeVisible();
+});
+
+test("al abrir, distingue un error del servidor de una falta de conexión", async ({ page, app }) => {
+  await page.route("**/api/prendas", (r) =>
+    r.fulfill({ status: 500, json: { error: "Mensaje de la API." } }),
+  );
+  await page.goto(app.url);
+  await expect(page.getByText("Mensaje de la API.")).toBeVisible();
+
+  await page.unroute("**/api/prendas");
+  await page.route("**/api/prendas", (r) => r.fulfill({ status: 500, body: "sin JSON" }));
+  await page.reload();
+  await expect(page.getByText("Algo falló en oufit.")).toBeVisible();
+  await expect(page.getByText(SIN_CONEXION)).toBeHidden();
+
+  await page.unroute("**/api/prendas");
+  await page.route("**/api/prendas", (r) => r.abort());
+  await page.reload();
+  await expect(page.getByText(SIN_CONEXION)).toBeVisible();
+});
+
+test("si la app se apaga, subir una foto avisa de la falta de conexión", async ({ page, app }) => {
+  await page.goto(app.url);
+  await expect(page.getByText("Tu clóset está vacío")).toBeVisible();
+  await app.apagar();
+  await elegir(page, await foto(40, 30).toBuffer());
+  await expect(page.getByText(SIN_CONEXION)).toBeVisible();
+});

@@ -1,0 +1,68 @@
+import { test as base } from "@playwright/test";
+import { spawn, type ChildProcess } from "node:child_process";
+import { once } from "node:events";
+import { mkdtemp, rm } from "node:fs/promises";
+import { createServer, type AddressInfo } from "node:net";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+
+export { expect } from "@playwright/test";
+
+export interface App {
+  url: string;
+  reiniciar: () => Promise<void>;
+  apagar: () => Promise<void>;
+}
+
+async function puertoLibre(): Promise<number> {
+  const servidor = createServer().listen(0);
+  await once(servidor, "listening");
+  const { port } = servidor.address() as AddressInfo;
+  servidor.close();
+  await once(servidor, "close");
+  return port;
+}
+
+/** Cada prueba enciende la app compilada, con su propio puerto y una carpeta de datos temporal. */
+export const test = base.extend<{ app: App }>({
+  // Playwright exige desestructurar el primer parámetro, aunque no se use.
+  // oxlint-disable-next-line no-empty-pattern
+  app: async ({}, usar) => {
+    const carpeta = await mkdtemp(join(tmpdir(), "oufit-navegador-"));
+    const puerto = await puertoLibre();
+    const url = `http://localhost:${puerto}`;
+    let proceso: ChildProcess | null = null;
+
+    async function encender() {
+      proceso = spawn("node", ["node_modules/next/dist/bin/next", "start", "-p", String(puerto)], {
+        env: {
+          ...process.env,
+          OUFIT_DATOS: carpeta,
+          OUFIT_FOTOGRAFO: "simulado",
+          OUFIT_COMPILACION: ".next-pruebas",
+        },
+        stdio: "ignore",
+      });
+      for (let i = 0; i < 100; i++) {
+        if (await fetch(url).then((r) => r.ok, () => false)) return;
+        await new Promise((r) => setTimeout(r, 100));
+      }
+      throw new Error("La app no encendió");
+    }
+    async function apagar() {
+      if (!proceso) return;
+      const salida = once(proceso, "exit");
+      proceso.kill();
+      await salida;
+      proceso = null;
+    }
+
+    try {
+      await encender();
+      await usar({ url, apagar, reiniciar: async () => (await apagar(), encender()) });
+    } finally {
+      await apagar();
+      await rm(carpeta, { recursive: true, force: true });
+    }
+  },
+});

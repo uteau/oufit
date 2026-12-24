@@ -11,7 +11,11 @@
     "build": "next build",
     "start": "next start -H 0.0.0.0 -p 3000",
     "typecheck": "next typegen && tsc --noEmit",
-    "test": "vitest run"
+    "test": "vitest run",
+    "lint": "oxlint --type-aware --deny-warnings",
+    "check": "npm run lint && npm run typecheck && npm test",
+    "test:navegador": "OUFIT_COMPILACION=.next-pruebas next build && playwright test",
+    "prepare": "husky"
   },
   "dependencies": {
     "next": "^16.5.3",
@@ -21,9 +25,13 @@
     "sharp": "^0.35.6"
   },
   "devDependencies": {
+    "@playwright/test": "1.66.1",
     "@types/node": "^24.19.5",
     "@types/react": "^19.3.4",
     "@types/react-dom": "^19.3.0",
+    "husky": "9.1.7",
+    "oxlint": "1.99.0",
+    "oxlint-tsgolint": "7.1.2000",
     "typescript": "^7.1.2",
     "vitest": "^5.1.2"
   },

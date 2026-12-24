@@ -36,12 +36,17 @@ export function useCloset() {
     if (versionPedida === version.current) setPrendas(lista.prendas);
   }, []);
 
-  const reintentar = useCallback(() => {
-    setError(null);
-    cargar().catch((causa) => setError(mensajeDe(causa)));
-  }, [cargar]);
+  const abrir = useCallback(
+    () => cargar().catch((causa) => setError(mensajeDe(causa))),
+    [cargar],
+  );
 
-  useEffect(reintentar, [reintentar]);
+  useEffect(() => void abrir(), [abrir]);
+
+  function reintentar() {
+    setError(null);
+    void abrir();
+  }
 
   const hayPendientes = prendas?.some((p) => p.estado === "procesando") ?? false;
   useEffect(() => {

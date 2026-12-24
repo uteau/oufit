@@ -11,6 +11,8 @@
 # Dependencias y compilación
 node_modules/
 .next/
+.next-pruebas/
+test-results/
 next-env.d.ts
 *.tsbuildinfo
 

@@ -1,0 +1,15 @@
+{
+  "$schema": "./node_modules/oxlint/configuration_schema.json",
+  "plugins": ["typescript", "react", "nextjs", "import", "oxc", "unicorn"],
+  "categories": { "correctness": "error" },
+  "rules": {
+    "react/rules-of-hooks": "error",
+    "react/exhaustive-deps": "error",
+    "typescript/no-floating-promises": "error",
+    // Pasar una función async como manejador de eventos es normal en React y en Node.
+    "typescript/no-misused-promises": ["error", { "checksVoidReturn": false }],
+    // Las fotos son privadas y salen de la API local: el optimizador de Next.js no aporta nada.
+    "nextjs/no-img-element": "off"
+  },
+  "ignorePatterns": [".next", ".next-pruebas", "next-env.d.ts"]
+}
