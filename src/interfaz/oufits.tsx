@@ -1,21 +1,37 @@
 "use client";
 
 import { useEffect } from "react";
-import type { OufitJson, PiezaJson } from "@/api/contrato";
+import {
+  MENSAJE_FORMATO, MENSAJE_PESO, PESO_MAXIMO, type OufitJson, type PiezaJson,
+} from "@/api/contrato";
 import { BotonDeFoto } from "./boton-de-foto";
+import { Recorte, useRecorte } from "./recorte";
 import { conMayuscula, cuantasPrendas, nombreDe } from "./textos";
 import type { UsoDeOufits } from "./use-oufits";
 
 /** Recrear una inspo y ver el oufit que sale. */
 export function SeccionOufits({ oufits: uso }: { oufits: UsoDeOufits }) {
-  const { oufits, subiendo, error, errorAlAbrir, reintentar, recrear } = uso;
+  const { oufits, subiendo, error, errorAlAbrir, avisar, reintentar, recrear } = uso;
   const oufit = oufits?.sinGuardar;
+  const recorte = useRecorte();
 
   // La sección empieza arriba, aunque el clóset estuviera desplazado.
   // Las llaves importan: algunos navegadores devuelven algo, y React lo tomaría por una limpieza.
   useEffect(() => {
     window.scrollTo(0, 0);
   }, []);
+
+  function elegir(foto: File) {
+    if (foto.size > PESO_MAXIMO) return rechazar(MENSAJE_PESO);
+    avisar(null);
+    recorte.abrir(foto);
+  }
+
+  /** El aviso está junto a los botones para elegir foto, debajo del recorte. */
+  function rechazar(mensaje: string) {
+    avisar(mensaje);
+    recorte.cerrar();
+  }
 
   return (
     <>
@@ -52,15 +68,23 @@ export function SeccionOufits({ oufits: uso }: { oufits: UsoDeOufits }) {
             {subiendo && "Subiendo tu inspo…"}
           </p>
           <p className="nota aviso">
-            La inspo y fotos de tus prendas se envían a Google. Con el plan gratuito, puede usarlas
-            para mejorar sus productos y puede verlas una persona. Mejor una foto sin caras.
+            Antes de enviar la foto a Google, podrás recortarla.
             {oufit && " Si subes otra inspo, este oufit se borra."}
           </p>
           <div className="acciones">
-            <BotonDeFoto texto="Tomar foto" camara principal alElegir={recrear} inactivo={subiendo} />
-            <BotonDeFoto texto="Elegir de la galería" alElegir={recrear} inactivo={subiendo} />
+            <BotonDeFoto texto="Tomar foto" camara principal alElegir={elegir} inactivo={subiendo} />
+            <BotonDeFoto texto="Elegir de la galería" alElegir={elegir} inactivo={subiendo} />
           </div>
         </footer>
+      )}
+      {recorte.foto && oufits?.sePuedeRecrear && (
+        <Recorte
+          foto={recorte.foto}
+          alCerrar={recorte.cerrar}
+          alElegirOtra={elegir}
+          alNoAbrir={() => rechazar(MENSAJE_FORMATO)}
+          alRecrear={recrear}
+        />
       )}
     </>
   );

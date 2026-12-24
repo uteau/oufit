@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
-import { MENSAJE_PESO, PESO_MAXIMO, type OufitJson, type OufitsJson } from "@/api/contrato";
+import type { OufitJson, OufitsJson } from "@/api/contrato";
 import { mensajeDe, pedirApi } from "./pedir-api";
 
 const CADA_CUANTO_CONSULTAR = 1000;
@@ -54,7 +54,6 @@ export function useOufits(activa: boolean) {
   }, [recreando, cargar]);
 
   async function recrear(inspo: File) {
-    if (inspo.size > PESO_MAXIMO) return setError(MENSAJE_PESO);
     setError(null);
     setSubiendo(true);
     try {
@@ -75,5 +74,5 @@ export function useOufits(activa: boolean) {
     void abrir();
   }
 
-  return { oufits, subiendo, error, errorAlAbrir, reintentar, recrear };
+  return { oufits, subiendo, error, errorAlAbrir, avisar: setError, reintentar, recrear };
 }

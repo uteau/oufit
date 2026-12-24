@@ -190,6 +190,59 @@ html:has(dialog[open]) { overflow: hidden; }
 .datos-detalle [role="status"], .datos-detalle .error { margin-top: 8px; }
 .pregunta { max-width: calc(1600px - 2 * var(--margen)); margin: 0 auto 10px; }
 
+/* El recorte: la foto entera, siempre a la vista, y encima el marco. */
+.titulo-recorte { padding: 20px var(--margen) 12px; }
+.titulo-recorte p { margin-top: 6px; color: var(--tinta-suave); }
+/* Con el celular acostado, el alto es para la foto. */
+@media (max-height: 500px) {
+  .titulo-recorte { padding-block: 8px; }
+  .titulo-recorte h2 { font-size: 1.5rem; }
+  .titulo-recorte p { display: none; }
+}
+.mesa {
+  /* Deja sitio alrededor para tocar los bordes, lejos del gesto "atrás" del celular. */
+  --aire: 26px;
+  flex: 1;
+  display: grid;
+  place-items: center;
+  min-height: 0;
+  overflow: hidden;
+  container-type: size;
+  background: var(--tinta);
+}
+.foto-recorte {
+  position: relative;
+  aspect-ratio: var(--proporcion);
+  width: min(100cqw - 2 * var(--aire), (100cqh - 2 * var(--aire)) * var(--proporcion));
+}
+.foto-recorte[data-lista="false"] { visibility: hidden; }
+.foto-recorte img { display: block; width: 100%; height: 100%; }
+.zona-de-marco { position: absolute; inset: 0; }
+.marco-de-recorte {
+  position: absolute;
+  /* La sombra oscurece lo que queda fuera. */
+  box-shadow: 0 0 0 1px var(--papel), 0 0 0 200vmax rgb(0 0 0 / 0.65);
+  cursor: move;
+  touch-action: none;
+  user-select: none;
+  -webkit-user-select: none;
+}
+.borde, .esquina { position: absolute; width: 44px; height: 44px; }
+.borde { display: grid; place-items: center; }
+.borde::before { content: ""; width: 28px; height: 5px; border: 1px solid var(--tinta); background: var(--papel); }
+.borde input { position: absolute; inset: 0; width: 100%; height: 100%; margin: 0; opacity: 0; pointer-events: none; }
+.borde:has(:focus-visible)::before { outline: 3px solid #2f6fde; outline-offset: 2px; }
+.borde[data-lado="arriba"], .borde[data-lado="abajo"] { left: 22px; width: calc(100% - 44px); cursor: ns-resize; }
+.borde[data-lado="izquierda"], .borde[data-lado="derecha"] { top: 22px; height: calc(100% - 44px); cursor: ew-resize; }
+.borde[data-lado="izquierda"]::before, .borde[data-lado="derecha"]::before { width: 5px; height: 28px; }
+.borde[data-lado="arriba"], .esquina[data-lados~="arriba"] { top: -22px; }
+.borde[data-lado="abajo"], .esquina[data-lados~="abajo"] { bottom: -22px; }
+.borde[data-lado="izquierda"], .esquina[data-lados~="izquierda"] { left: -22px; }
+.borde[data-lado="derecha"], .esquina[data-lados~="derecha"] { right: -22px; }
+.esquina { cursor: nwse-resize; }
+.esquina[data-lados="derecha arriba"], .esquina[data-lados="izquierda abajo"] { cursor: nesw-resize; }
+.esquina::before { content: ""; position: absolute; inset: 14px; border: 1px solid var(--tinta); background: var(--papel); }
+
 /* Los filtros suben desde abajo y dejan ver parte del clóset. */
 .hoja {
   width: 100%;

@@ -5,7 +5,7 @@ import { FotoNoAdmitida, reducir, TIPOS_DE_FOTO, type Foto } from "@/closet/foto
 import { SinEstilista, type Oufit } from "@/closet/oufits";
 import { diferenciaCon, loQueFalta } from "@/closet/redaccion";
 import {
-  MENSAJE_PESO, PESO_MAXIMO,
+  MENSAJE_FORMATO, MENSAJE_PESO, PESO_MAXIMO,
   type ErrorJson, type ListaJson, type OufitJson, type OufitsJson, type PorCompletarJson,
   type PrendaJson,
 } from "./contrato";
@@ -108,10 +108,7 @@ export function crearApi(closet: Closet): Api {
       return guardada ? Response.json(guardada, { status: estado }) : error(404, NO_ESTA);
     } catch (causa) {
       if (!(causa instanceof FotoNoAdmitida)) throw causa;
-      return error(
-        415,
-        "Ese archivo no es una foto que podamos usar. Prueba con una en JPG, PNG o WebP.",
-      );
+      return error(415, MENSAJE_FORMATO);
     }
   }
 

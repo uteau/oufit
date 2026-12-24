@@ -65,3 +65,5 @@ export interface ErrorJson {
 const PESO_MAXIMO_MB = 20;
 export const PESO_MAXIMO = PESO_MAXIMO_MB * 1024 * 1024;
 export const MENSAJE_PESO = `La foto pesa demasiado. El máximo es ${PESO_MAXIMO_MB} MB.`;
+export const MENSAJE_FORMATO =
+  "Ese archivo no es una foto que podamos usar. Prueba con una en JPG, PNG o WebP.";

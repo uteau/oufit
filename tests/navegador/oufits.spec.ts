@@ -21,9 +21,9 @@ test.describe("con key", () => {
     await expect(page.getByRole("link", { name: /^Abrigo, subida el/ })).toBeVisible();
 
     await irAOufits(page);
-    await expect(page.getByText(/se envían a Google.*sin caras/)).toBeVisible();
     await expect(page.getByLabel("Tomar foto")).toHaveAttribute("capture", "environment");
     await elegir(page, await foto("#33a"));
+    await page.getByRole("button", { name: "Recrear" }).click();
 
     await expect(page.getByText("Buscando en tu clóset…")).toBeVisible();
     await expect(page.getByAltText("La inspo")).toBeVisible();

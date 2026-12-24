@@ -44,11 +44,11 @@ Las prendas que ya tenías no se envían solas. Si a alguna le faltan etiquetas,
 
 ## Recrear una inspo (necesita la key)
 
-En la sección "Oufits", sube la foto de un conjunto que te guste. oufit te responde con las prendas de tu clóset que más se parecen, en qué se diferencian y qué te falta.
+En la sección "Oufits", elige la foto de un conjunto que te guste. Ajusta el marco para dejar solo lo que te interesa, o usa la foto entera, y pulsa "Recrear". El recorte se hace en tu celular: lo que queda fuera no sale de él. oufit te responde con las prendas de tu clóset que más se parecen, en qué se diferencian y qué te falta.
 
 **Cada vez que recreas una inspo se envían a Google:**
 
-- La inspo entera, reducida y sin los datos del celular, como el lugar donde se tomó. Si se ven caras, también se envían: mejor usa una foto sin ellas.
+- La inspo recortada, reducida y sin los datos del celular, como el lugar donde se tomó. Si se ven caras dentro del marco, también se envían: mejor déjalas fuera.
 - Las fotos de catálogo de las prendas que podrían servir: hasta 6 por cada pieza del conjunto, también las que ya tenías guardadas.
 
 Son como máximo dos peticiones, con la misma key, el mismo modelo y las mismas condiciones que las sugerencias de etiquetas: con el plan gratuito, Google puede usar las fotos para mejorar sus productos y puede verlas una persona. Sin key, esta sección explica que falta y lo demás funciona igual.
