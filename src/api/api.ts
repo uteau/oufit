@@ -6,7 +6,8 @@ import { SinEstilista, type Oufit } from "@/closet/oufits";
 import { diferenciaCon, loQueFalta } from "@/closet/redaccion";
 import {
   MENSAJE_PESO, PESO_MAXIMO,
-  type ErrorJson, type ListaJson, type OufitJson, type OufitsJson, type PrendaJson,
+  type ErrorJson, type ListaJson, type OufitJson, type OufitsJson, type PorCompletarJson,
+  type PrendaJson,
 } from "./contrato";
 
 /** Lo que el formulario añade alrededor de la foto. */
@@ -147,6 +148,17 @@ export function crearApi(closet: Closet): Api {
     return prenda ? Response.json(aJson(prenda), { status: 202 }) : error(404, NO_ESTA);
   }
 
+  /** Solo las prendas que se anunciaron. Responde sin esperar a la IA. */
+  async function completar(peticion: Request) {
+    const datos = (await peticion.json().catch(() => null)) as { prendas?: unknown } | null;
+    const ids = datos?.prendas;
+    if (!Array.isArray(ids) || !ids.every((id) => typeof id === "string"))
+      return error(400, "Falta decir qué prendas completar. Inténtalo de nuevo.");
+    return Response.json({ prendas: closet.completar(ids) } satisfies PorCompletarJson, {
+      status: 202,
+    });
+  }
+
   async function borrar(id: string) {
     return (await closet.borrar(id)) ? new Response(null, { status: 204 }) : error(404, NO_ESTA);
   }
@@ -210,6 +222,11 @@ export function crearApi(closet: Closet): Api {
       if (id && !parte && metodo === "GET") return consultarOufit(id);
       if (id && parte === "inspo" && metodo === "GET")
         return servirFoto(await closet.oufits.inspo(id), false);
+    }
+    if (api === "api" && recurso === "etiquetas" && id === "por-completar" && !parte) {
+      if (metodo === "GET")
+        return Response.json({ prendas: closet.porCompletar() } satisfies PorCompletarJson);
+      if (metodo === "POST") return completar(peticion);
     }
     return error(404, "Esa dirección no existe.");
   }

@@ -1,12 +1,24 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
-import { conCambios, type CambiosDeEtiquetas, type Etiquetas } from "@/closet/etiquetas";
-import { MENSAJE_PESO, PESO_MAXIMO, type ListaJson, type PrendaJson } from "@/api/contrato";
+import { CAMPOS, conCambios, type CambiosDeEtiquetas, type Etiquetas } from "@/closet/etiquetas";
+import {
+  MENSAJE_PESO, PESO_MAXIMO, type ListaJson, type PorCompletarJson, type PrendaJson,
+} from "@/api/contrato";
 import { estadoDe, mensajeDe, pedirApi } from "./pedir-api";
 import { cerrarPrenda, estaAbierta } from "./prenda-abierta";
 
 const CADA_CUANTO_CONSULTAR = 1000;
+
+const POR_COMPLETAR = "/api/etiquetas/por-completar";
+
+/** Lo que puede cambiar qué prendas se pueden completar. */
+const huellaDe = (prendas: PrendaJson[] | null) =>
+  prendas
+    ?.map(({ id, estado, etiquetando, etiquetas }) =>
+      [id, estado, etiquetando, ...CAMPOS.filter((campo) => !etiquetas[campo])].join(),
+    )
+    .join(" ") ?? null;
 
 export type UsoDelCloset = ReturnType<typeof useCloset>;
 
@@ -30,6 +42,7 @@ export function useCloset() {
   const [confirmadas, setConfirmadas] = useState<PrendaJson[] | null>(null);
   // Lo mismo, para leerlo tras una espera: `confirmadas` sería la de antes de esperar.
   const ultimas = useRef<PrendaJson[] | null>(null);
+  const [hayPorCompletar, setHayPorCompletar] = useState(false);
   const [subiendo, setSubiendo] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [errorDePrenda, setErrorDePrenda] = useState<{ id: string; mensaje: string } | null>(null);
@@ -78,6 +91,21 @@ export function useCloset() {
     setError(null);
     void abrir();
   }
+
+  // Solo el servidor sabe si hay key y qué campos vació el dueño a propósito.
+  const huella = huellaDe(confirmadas);
+  useEffect(() => {
+    if (huella === null) return;
+    let activo = true;
+    pedirApi<PorCompletarJson>(POR_COMPLETAR, { cache: "no-store" }).then(
+      ({ prendas: ids }) => activo && setHayPorCompletar(ids.length > 0),
+      // Es una ayuda opcional: sin respuesta, se queda como estaba.
+      () => {},
+    );
+    return () => {
+      activo = false;
+    };
+  }, [huella]);
 
   const prendas = confirmadas?.map((p) => ({
     ...p,
@@ -229,6 +257,38 @@ export function useCloset() {
     });
   }
 
+  /** Qué prendas se pueden completar ahora, o null si no se pudo saber. */
+  async function consultarPorCompletar(): Promise<string[] | null> {
+    olvidarFallos();
+    try {
+      const { prendas: ids } = await pedirApi<PorCompletarJson>(POR_COMPLETAR, { cache: "no-store" });
+      setHayPorCompletar(ids.length > 0);
+      return ids;
+    } catch (causa) {
+      setError(mensajeDe(causa));
+      return null;
+    }
+  }
+
+  /** Devuelve las que quedaron pedidas, o null si no se pudo. */
+  async function completar(ids: string[]): Promise<string[] | null> {
+    olvidarFallos();
+    try {
+      const { prendas: pedidas } = await pedirApi<PorCompletarJson>(POR_COMPLETAR, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ prendas: ids }),
+      });
+      actualizar((p) => (pedidas.includes(p.id) ? { ...p, etiquetando: true } : p));
+      // Si alguna ya no se podía completar, el clóset cambió en otra parte.
+      if (pedidas.length < ids.length) await cargar().catch(() => {});
+      return pedidas;
+    } catch (causa) {
+      setError(mensajeDe(causa));
+      return null;
+    }
+  }
+
   /** Dice si la prenda ya no está. */
   async function borrar(id: string): Promise<boolean> {
     olvidarFallos();
@@ -249,7 +309,7 @@ export function useCloset() {
   }
 
   return {
-    prendas, subiendo, error, errorDePrenda, cambiosDeFoto,
-    subir, reintentar, corregir, reprocesar, reemplazarFoto, borrar,
+    prendas, subiendo, error, errorDePrenda, cambiosDeFoto, hayPorCompletar,
+    consultarPorCompletar, completar, subir, reintentar, corregir, reprocesar, reemplazarFoto, borrar,
   };
 }

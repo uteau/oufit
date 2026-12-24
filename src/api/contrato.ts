@@ -53,6 +53,11 @@ export interface OufitsJson {
   sinGuardar: OufitJson | null;
 }
 
+/** Identificadores de prendas: las que se pueden completar o las que se pide completar. */
+export interface PorCompletarJson {
+  prendas: string[];
+}
+
 export interface ErrorJson {
   error: string;
 }

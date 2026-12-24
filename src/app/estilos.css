@@ -58,6 +58,11 @@ main { flex: 1; padding: 0 var(--margen) 32px; }
 .indice > p { padding-block: 10px; }
 .indice details[open] { flex-basis: 100%; }
 
+.completar { max-width: 34rem; padding-bottom: 16px; }
+.completar > p { padding-bottom: 10px; }
+.completar > p:focus { outline: none; }
+.completar .acciones { grid-auto-columns: 1fr; }
+
 .mensaje { max-width: 34rem; padding-top: 10dvh; }
 .mensaje > p { margin: 14px 0 28px; color: var(--tinta-suave); }
 .mensaje > .boton { min-width: 200px; }
