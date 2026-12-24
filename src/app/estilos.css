@@ -59,6 +59,7 @@ main { flex: 1; padding: 0 var(--margen) 24px; }
 }
 
 .prenda { position: relative; aspect-ratio: 3 / 4; background: var(--fondo-foto); }
+.prenda a { display: block; height: 100%; color: inherit; text-decoration: none; }
 .prenda img { display: block; width: 100%; height: 100%; object-fit: contain; }
 .prenda[data-estado="procesando"] img { opacity: 0.5; }
 .estado {
@@ -69,6 +70,15 @@ main { flex: 1; padding: 0 var(--margen) 24px; }
   font-size: 0.875rem;
 }
 .prenda[data-estado="error"] .estado { color: var(--alerta); }
+.incompleta {
+  position: absolute;
+  top: 8px;
+  left: 8px;
+  padding: 2px 8px;
+  border: 1px solid var(--tinta);
+  background: var(--papel);
+  font-size: 0.75rem;
+}
 
 /* Las acciones quedan al alcance del pulgar. */
 .barra {
@@ -98,8 +108,56 @@ main { flex: 1; padding: 0 var(--margen) 24px; }
 }
 .boton.principal { background: var(--tinta); color: var(--papel); }
 .boton input { position: absolute; inset: 0; width: 100%; opacity: 0; cursor: pointer; }
-.boton:has(:disabled) { opacity: 0.5; }
-.boton:focus-visible, .boton:has(:focus-visible), summary:focus-visible {
+.boton:disabled, .boton:has(:disabled) { opacity: 0.5; }
+.boton.peligro { border-color: var(--alerta); background: var(--alerta); color: var(--papel); }
+.boton:focus-visible, .prenda a:focus-visible, .opcion:has(:focus-visible), .boton:has(:focus-visible), summary:focus-visible {
   outline: 3px solid #2f6fde;
   outline-offset: 2px;
+}
+
+/* El detalle ocupa toda la pantalla, con sus acciones siempre a la vista. */
+html:has(dialog[open]) { overflow: hidden; }
+.detalle {
+  width: 100%;
+  max-width: none;
+  height: 100dvh;
+  max-height: none;
+  padding: 0;
+  border: 0;
+  background: var(--papel);
+  color: var(--tinta);
+}
+.detalle[open] { display: flex; flex-direction: column; }
+.contenido-detalle { flex: 1; min-height: 0; overflow-y: auto; }
+/* Deja asomar las etiquetas: así se entiende que hay más abajo. */
+.foto-detalle { height: 56dvh; background: var(--fondo-foto); }
+.foto-detalle img { display: block; width: 100%; height: 100%; object-fit: contain; }
+.foto-detalle[data-estado="procesando"] img { opacity: 0.5; }
+.datos-detalle { padding: 20px var(--margen) 28px; }
+.datos-detalle .subida { color: var(--tinta-suave); }
+.datos-detalle [role="status"], .datos-detalle .error { margin-top: 8px; }
+.pregunta { max-width: calc(1200px - 2 * var(--margen)); margin: 0 auto 10px; }
+
+.etiquetas { display: grid; gap: 22px; margin-top: 22px; }
+.opciones { display: flex; flex-wrap: wrap; gap: 8px; min-width: 0; padding: 0; border: 0; }
+.opciones legend { padding: 0 0 8px; }
+.nota { color: var(--tinta-suave); }
+.opcion {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 44px;
+  padding: 0 14px;
+  border: 1px solid #b9b9b5;
+  cursor: pointer;
+}
+.opcion input { position: absolute; inset: 0; width: 100%; height: 100%; margin: 0; opacity: 0; cursor: pointer; }
+.opcion:has(:checked) { border-color: var(--tinta); background: var(--tinta); color: var(--papel); }
+.muestra { width: 16px; height: 16px; border: 1px solid #b9b9b5; border-radius: 50%; }
+
+@media (min-width: 900px) {
+  .contenido-detalle { display: grid; grid-template-columns: 1fr 1fr; overflow: hidden; }
+  .foto-detalle { height: auto; min-height: 0; }
+  .datos-detalle { max-width: 40rem; padding-block: 40px; overflow-y: auto; }
 }

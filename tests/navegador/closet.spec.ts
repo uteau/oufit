@@ -119,3 +119,62 @@ test("si la app se apaga, subir una foto avisa de la falta de conexión", async 
   await elegir(page, await foto(40, 30).toBuffer());
   await expect(page.getByText(SIN_CONEXION)).toBeVisible();
 });
+
+test("abrir una prenda, etiquetarla y borrarla", async ({ page, app }) => {
+  await page.goto(app.url);
+  await elegir(page, await foto(1200, 1600).toBuffer());
+  await expect(page.getByText("Faltan etiquetas")).toBeVisible();
+
+  await page.getByRole("link", { name: /^Prenda, subida el/ }).click();
+  const detalle = page.getByRole("dialog");
+  await expect(detalle.getByRole("img", { name: "Prenda" })).toBeVisible();
+  for (const etiqueta of ["Vestido", "Abrigo", "Negro", "Formal", "Otoño", "Invierno"])
+    await detalle.getByLabel(etiqueta).check();
+  await detalle.getByLabel("Otoño").uncheck();
+  await expect(page.getByRole("dialog", { name: "Abrigo" })).toBeVisible();
+  await page.goBack();
+
+  await expect(detalle).toBeHidden();
+  await expect(page.getByText("Faltan etiquetas")).toBeHidden();
+  await page.reload();
+  await page.getByRole("link", { name: /^Abrigo, subida el/ }).click();
+  for (const etiqueta of ["Abrigo", "Negro", "Formal", "Invierno"])
+    await expect(detalle.getByLabel(etiqueta)).toBeChecked();
+  await expect(detalle.getByLabel("Otoño")).not.toBeChecked();
+
+  await page.getByRole("button", { name: "Borrar" }).click();
+  await page.getByRole("button", { name: "Cancelar" }).click();
+  await page.keyboard.press("Escape");
+  await expect(detalle).toBeHidden();
+  await expect(page.getByText("1 prenda")).toBeVisible();
+
+  await page.getByRole("link", { name: /^Abrigo/ }).click();
+  await page.getByRole("button", { name: "Borrar" }).click();
+  await page.getByRole("button", { name: "Sí, borrar" }).click();
+  await expect(detalle).toBeHidden();
+  await expect(page.getByText("Tu clóset está vacío")).toBeVisible();
+  expect(new URL(page.url()).search).toBe("");
+});
+
+test("si no se puede guardar una etiqueta, lo dice y muestra la que sigue guardada", async ({
+  page,
+  app,
+}) => {
+  const detalle = page.getByRole("dialog");
+  await page.goto(app.url);
+  await elegir(page, await foto(40, 30).toBuffer());
+  await expect(page.getByText("Faltan etiquetas")).toBeVisible();
+  // Al entrar por la dirección no hay clóset detrás en el historial.
+  await page.goto(app.url + (await page.getByRole("link").getAttribute("href")));
+  await detalle.getByLabel("Abrigo").check();
+  await page.waitForLoadState("networkidle");
+
+  await page.route("**/etiquetas", (r) => r.abort());
+  await detalle.getByLabel("Vestido").click();
+
+  await expect(detalle.getByText(SIN_CONEXION)).toBeVisible();
+  await expect(detalle.getByLabel("Abrigo")).toBeChecked();
+  await page.getByRole("button", { name: "Volver al clóset" }).click();
+  await expect(detalle).toBeHidden();
+  await expect(page.getByText("1 prenda")).toBeVisible();
+});

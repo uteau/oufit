@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
+import type { CambiosDeEtiquetas } from "@/closet/etiquetas";
 import {
   MENSAJE_PESO, PESO_MAXIMO, type ErrorJson, type ListaJson, type PrendaJson,
 } from "@/api/contrato";
@@ -15,6 +16,7 @@ class ErrorDeApi extends Error {}
 
 async function pedirApi<T>(ruta: string, init?: RequestInit): Promise<T> {
   const respuesta = await fetch(ruta, init);
+  if (respuesta.status === 204) return undefined as T;
   if (respuesta.ok) return (await respuesta.json()) as T;
   const cuerpo = (await respuesta.json().catch(() => null)) as ErrorJson | null;
   throw new ErrorDeApi(cuerpo?.error ?? FALLO_DEL_SERVIDOR);
@@ -22,11 +24,28 @@ async function pedirApi<T>(ruta: string, init?: RequestInit): Promise<T> {
 
 const mensajeDe = (causa: unknown) => (causa instanceof ErrorDeApi ? causa.message : SIN_CONEXION);
 
+export type UsoDelCloset = ReturnType<typeof useCloset>;
+
+/** Cómo se verá la prenda cuando se guarden los cambios que el dueño acaba de hacer. */
+function conCambios(prenda: PrendaJson, cambios: CambiosDeEtiquetas | undefined): PrendaJson {
+  if (!cambios) return prenda;
+  const fijadas = Object.entries(cambios).map(([campo, valor]) => [
+    campo,
+    valor.length > 0 ? { valor, origen: "dueno" } : null,
+  ]);
+  return { ...prenda, etiquetas: { ...prenda.etiquetas, ...Object.fromEntries(fijadas) } };
+}
+
 /** Las prendas del clóset, al día mientras alguna se procesa. */
 export function useCloset() {
-  const [prendas, setPrendas] = useState<PrendaJson[] | null>(null);
+  // Lo último que confirmó el servidor.
+  const [confirmadas, setPrendas] = useState<PrendaJson[] | null>(null);
   const [subiendo, setSubiendo] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [errorDePrenda, setErrorDePrenda] = useState<{ id: string; mensaje: string } | null>(null);
+  // Se muestran encima de lo confirmado, para que cada toque se vea al instante.
+  const [cambios, setCambios] = useState<Record<string, CambiosDeEtiquetas>>({});
+  const guardado = useRef({ cola: Promise.resolve(), pendientes: 0 });
   // Sube con cada consulta o prenda nueva, para descartar respuestas que ya quedaron viejas.
   const version = useRef(0);
 
@@ -47,6 +66,8 @@ export function useCloset() {
     setError(null);
     void abrir();
   }
+
+  const prendas = confirmadas?.map((p) => conCambios(p, cambios[p.id])) ?? null;
 
   const hayPendientes = prendas?.some((p) => p.estado === "procesando") ?? false;
   useEffect(() => {
@@ -85,5 +106,42 @@ export function useCloset() {
     }
   }
 
-  return { prendas, subiendo, error, subir, reintentar };
+  /** Los cambios se guardan en el orden en que se hicieron. */
+  function corregir(id: string, nuevos: CambiosDeEtiquetas) {
+    setErrorDePrenda(null);
+    setCambios((actuales) => ({ ...actuales, [id]: { ...actuales[id], ...nuevos } }));
+    const { current: guardando } = guardado;
+    guardando.pendientes++;
+    guardando.cola = guardando.cola.then(async () => {
+      try {
+        const corregida = await pedirApi<PrendaJson>(`/api/prendas/${id}/etiquetas`, {
+          method: "PATCH",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify(nuevos),
+        });
+        version.current++;
+        setPrendas((actuales) => actuales?.map((p) => (p.id === id ? corregida : p)) ?? null);
+      } catch (causa) {
+        setErrorDePrenda({ id, mensaje: mensajeDe(causa) });
+      }
+      // Lo que no se pudo guardar vuelve a verse como lo tiene el servidor.
+      if (--guardando.pendientes === 0) setCambios({});
+    });
+  }
+
+  /** Dice si la prenda se borró. */
+  async function borrar(id: string): Promise<boolean> {
+    setErrorDePrenda(null);
+    try {
+      await pedirApi(`/api/prendas/${id}`, { method: "DELETE" });
+    } catch (causa) {
+      setErrorDePrenda({ id, mensaje: mensajeDe(causa) });
+      return false;
+    }
+    version.current++;
+    setPrendas((actuales) => actuales?.filter((p) => p.id !== id) ?? null);
+    return true;
+  }
+
+  return { prendas, subiendo, error, errorDePrenda, subir, reintentar, corregir, borrar };
 }

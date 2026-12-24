@@ -1,4 +1,5 @@
 import type { Estado } from "@/closet/closet";
+import type { Etiquetas } from "@/closet/etiquetas";
 
 /** Lo que la API entrega a la interfaz. Del servidor solo toma tipos. */
 export interface PrendaJson {
@@ -8,6 +9,7 @@ export interface PrendaJson {
   /** Mensaje para mostrar tal cual si el estado es `error`; si no, null. */
   error: string | null;
   fotos: { original: string; catalogo: string | null };
+  etiquetas: Etiquetas;
 }
 
 export interface ListaJson {
