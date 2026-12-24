@@ -1,25 +1,28 @@
 "use client";
 
 import { useSearchParams } from "next/navigation";
-import { Suspense, useState, type MouseEvent } from "react";
+import { Suspense, useRef, type MouseEvent } from "react";
 import type { PrendaJson } from "@/api/contrato";
 import { coincide } from "@/closet/filtros";
 import { BotonDeFoto } from "./boton-de-foto";
 import { DetalleAbierto } from "./detalle";
 import { FiltrosActivos, HojaDeFiltros } from "./filtros";
-import { quitarFiltros, useFiltros } from "./filtros-activos";
+import { abrirHojaDeFiltros, quitarFiltros, useFiltros, useHojaDeFiltros } from "./filtros-activos";
 import { abrirPrenda, direccionDe } from "./prenda-abierta";
-import { cuantasPrendas, diaDeSubida, estaIncompleta, nombreDe } from "./textos";
-import { fotoDe, useCloset } from "./use-closet";
+import { cuantasPrendas, diaDeSubida, estaIncompleta, nombreDe, pieDe } from "./textos";
+import { useCloset } from "./use-closet";
 
 /** Los filtros y la prenda abierta van en la dirección, que no se conoce al compilar la página. */
 export function Closet() {
   return (
     <Suspense
       fallback={
-        <header className="cabecera">
-          <h1>oufit</h1>
-        </header>
+        <>
+          <Cabecera />
+          <main>
+            <Abriendo />
+          </main>
+        </>
       }
     >
       <ClosetAbierto />
@@ -31,7 +34,8 @@ function ClosetAbierto() {
   const closet = useCloset();
   const { prendas, subiendo, error, subir, reintentar } = closet;
   const { filtros, activos } = useFiltros();
-  const [filtrando, setFiltrando] = useState(false);
+  const hojaAbierta = useHojaDeFiltros();
+  const botonFiltrar = useRef<HTMLButtonElement>(null);
   const vacio = prendas?.length === 0;
   const visibles = prendas?.filter((p) => coincide(p.etiquetas, filtros)) ?? [];
   const hayActivos = activos.length > 0;
@@ -42,27 +46,32 @@ function ClosetAbierto() {
     void subir(foto);
   }
 
+  const enfocarFiltrar = () => botonFiltrar.current?.focus();
+
+  if (!prendas && error)
+    return (
+      <>
+        <Cabecera />
+        <main>
+          <section className="mensaje">
+            <h2>No pudimos abrir tu clóset</h2>
+            <p role="alert">{error}</p>
+            <button type="button" className="boton principal" onClick={reintentar}>
+              Reintentar
+            </button>
+          </section>
+        </main>
+      </>
+    );
+
   return (
     <>
-      <header className="cabecera">
-        <h1>oufit</h1>
-        {prendas && !vacio && (
-          <p role="status">
-            {hayActivos && `${visibles.length} de `}
-            {cuantasPrendas(prendas.length)}
-          </p>
-        )}
-      </header>
+      <Cabecera />
 
       <main>
-        {!prendas && !error && <p className="aviso">Abriendo tu clóset…</p>}
-        {!prendas && error && (
-          <button type="button" className="boton" onClick={reintentar}>
-            Reintentar
-          </button>
-        )}
+        {!prendas && <Abriendo />}
         {vacio && (
-          <section className="vacio">
+          <section className="mensaje">
             <h2>Tu clóset está vacío</h2>
             <p>Sube tu primera prenda: tómale una foto o elige una de tu galería.</p>
             <Guia />
@@ -70,21 +79,35 @@ function ClosetAbierto() {
         )}
         {prendas && !vacio && (
           <>
-            <details className="ayuda">
-              <summary>Cómo fotografiar una prenda</summary>
-              <Guia />
-            </details>
+            <div className="indice">
+              <p role="status">
+                {hayActivos && `${visibles.length} de `}
+                {cuantasPrendas(prendas.length)}
+              </p>
+              <details className="ayuda">
+                <summary>Cómo fotografiar</summary>
+                <Guia />
+              </details>
+            </div>
             {visibles.length > 0 ? (
-              <ul className="cuadricula">
+              // Sin viñetas, Safari deja de anunciarla como lista si no se dice el rol.
+              <ul className="cuadricula" role="list">
                 {visibles.map((prenda) => (
                   <Prenda key={prenda.id} prenda={prenda} />
                 ))}
               </ul>
             ) : (
-              <section className="vacio">
+              <section className="mensaje">
                 <h2>Ninguna prenda coincide</h2>
                 <p>Tu ropa sigue aquí: quita algún filtro para volver a verla.</p>
-                <button type="button" className="boton" onClick={quitarFiltros}>
+                <button
+                  type="button"
+                  className="boton principal"
+                  onClick={() => {
+                    quitarFiltros();
+                    enfocarFiltrar();
+                  }}
+                >
                   Quitar los filtros
                 </button>
               </section>
@@ -100,10 +123,15 @@ function ClosetAbierto() {
         <p role="status" className="subiendo">
           {subiendo && "Subiendo tu foto…"}
         </p>
-        {prendas && !vacio && <FiltrosActivos activos={activos} />}
+        {prendas && !vacio && <FiltrosActivos activos={activos} alQuitar={enfocarFiltrar} />}
         <div className="acciones">
           {prendas && !vacio && (
-            <button type="button" className="boton" onClick={() => setFiltrando(true)}>
+            <button
+              ref={botonFiltrar}
+              type="button"
+              className="boton"
+              onClick={abrirHojaDeFiltros}
+            >
               Filtrar
             </button>
           )}
@@ -112,15 +140,38 @@ function ClosetAbierto() {
         </div>
       </footer>
 
-      {filtrando && (
+      {hojaAbierta && prendas && !vacio && (
         <HojaDeFiltros
           filtros={filtros}
           hayActivos={hayActivos}
           coincidencias={visibles.length}
-          alCerrar={() => setFiltrando(false)}
         />
       )}
       <DetalleAbierto closet={closet} />
+    </>
+  );
+}
+
+function Cabecera() {
+  return (
+    <header className="cabecera">
+      <h1>oufit</h1>
+    </header>
+  );
+}
+
+/** Los cuadros vacíos ocupan el lugar de las fotos, para que nada salte cuando lleguen. */
+function Abriendo() {
+  return (
+    <>
+      <div className="indice">
+        <p role="status">Abriendo tu clóset…</p>
+      </div>
+      <div className="cuadricula" aria-hidden="true">
+        {Array.from({ length: 10 }, (_, i) => (
+          <div key={i} className="marco" />
+        ))}
+      </div>
     </>
   );
 }
@@ -138,6 +189,7 @@ function Guia() {
 function Prenda({ prenda }: { prenda: PrendaJson }) {
   const parametros = useSearchParams();
   const estado = prenda.estado === "procesando" ? "Procesando…" : prenda.error;
+  const incompleta = estaIncompleta(prenda);
 
   function abrir(evento: MouseEvent) {
     // Deja que el navegador abra otra pestaña si así se lo piden.
@@ -149,16 +201,25 @@ function Prenda({ prenda }: { prenda: PrendaJson }) {
   return (
     <li className="prenda" data-estado={prenda.estado}>
       <a href={direccionDe(prenda.id, parametros)} onClick={abrir}>
-        <img
-          src={fotoDe(prenda)}
-          alt={`${nombreDe(prenda)}, subida el ${diaDeSubida(prenda)}`}
-          loading="lazy"
-          decoding="async"
-        />
-        {estado && <span className="estado">{estado}</span>}
-        {prenda.estado !== "procesando" && estaIncompleta(prenda) && (
-          <span className="incompleta">Faltan etiquetas</span>
-        )}
+        <span className="marco">
+          <img
+            src={prenda.miniaturas.catalogo ?? prenda.miniaturas.original}
+            alt={`${nombreDe(prenda)}, subida el ${diaDeSubida(prenda)}`}
+            loading="lazy"
+            decoding="async"
+          />
+        </span>
+        <span className="pie">
+          {/* El texto de la foto ya lo dice. */}
+          <span className="nombre" aria-hidden="true">
+            {nombreDe(prenda)}
+          </span>
+          {estado && <span className="estado">{estado}</span>}
+          {!incompleta && !estado && <span>{pieDe(prenda)}</span>}
+          {incompleta && prenda.estado !== "procesando" && (
+            <span className="incompleta">Faltan etiquetas</span>
+          )}
+        </span>
       </a>
     </li>
   );

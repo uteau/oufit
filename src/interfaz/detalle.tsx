@@ -1,12 +1,13 @@
 "use client";
 
-import { useLayoutEffect, useRef, useState, type SyntheticEvent } from "react";
+import { useState } from "react";
 import type { PrendaJson } from "@/api/contrato";
 import { BotonDeFoto } from "./boton-de-foto";
 import { Opciones } from "./opciones";
 import { cerrarPrenda, estaAbierta, usePrendaAbierta } from "./prenda-abierta";
 import { diaDeSubida, nombreDe } from "./textos";
-import { fotoDe, type CambioDeFoto, type Correccion, type UsoDelCloset } from "./use-closet";
+import { useDialogo } from "./use-dialogo";
+import { type CambioDeFoto, type Correccion, type UsoDelCloset } from "./use-closet";
 
 /** El detalle de la prenda que indica la dirección, si existe. */
 export function DetalleAbierto({ closet }: { closet: UsoDelCloset }) {
@@ -43,34 +44,10 @@ function Detalle({
   prenda, error, cambioDeFoto, alReprocesar, alReemplazar, alCorregir, alBorrar,
 }: PropsDetalle) {
   const ocupada = cambioDeFoto !== undefined || prenda.estado === "procesando";
-  const dialogo = useRef<HTMLDialogElement>(null);
-  useLayoutEffect(() => {
-    const abierto = dialogo.current!;
-    abierto.showModal();
-    // Cerrarlo antes de quitarlo devuelve el foco a la prenda en la cuadrícula.
-    return () => abierto.close();
-  }, []);
-
-  // Escape o el gesto "atrás": el detalle se va cuando cambia la dirección, no antes.
-  // Si se ocultara ya, un toque inmediato en la misma prenda la dejaría abierta pero invisible.
-  function alCancelar(evento: SyntheticEvent) {
-    evento.preventDefault();
-    cerrarPrenda();
-  }
-
-  // Algunos navegadores lo cierran sin dejar cancelar.
-  function alCerrarse() {
-    if (dialogo.current && !dialogo.current.open) cerrarPrenda();
-  }
+  const dialogo = useDialogo(cerrarPrenda);
 
   return (
-    <dialog
-      ref={dialogo}
-      className="detalle"
-      aria-labelledby="titulo-detalle"
-      onCancel={alCancelar}
-      onClose={alCerrarse}
-    >
+    <dialog {...dialogo} className="detalle" aria-labelledby="titulo-detalle">
       <div className="contenido-detalle">
         <Fotos prenda={prenda} ocupada={ocupada} />
         <div className="datos-detalle">
@@ -103,21 +80,24 @@ function Detalle({
 
 /** La foto en grande, con la original en una esquina; al tocarla, las dos lado a lado. */
 function Fotos({ prenda, ocupada }: { prenda: PrendaJson; ocupada: boolean }) {
-  const [comparando, setComparando] = useState(false);
-  const { original, catalogo } = prenda.fotos;
+  // null hasta que el dueño compara: al volver, el foco regresa al botón que tocó.
+  const [comparando, setComparando] = useState<boolean | null>(null);
+  const { fotos, miniaturas } = prenda;
+  const cual = fotos.catalogo ? "catalogo" : "original";
 
-  if (!catalogo || !comparando)
+  if (!fotos.catalogo || !comparando)
     return (
       <div className="foto-detalle" data-ocupada={ocupada}>
-        <img src={fotoDe(prenda)} alt={nombreDe(prenda)} />
-        {catalogo && (
+        <FotoCompleta prenda={prenda} cual={cual} alt={nombreDe(prenda)} />
+        {fotos.catalogo && (
           <button
             type="button"
             className="miniatura"
-            aria-label="Comparar con la foto original"
+            aria-label="Antes: comparar con la foto original"
+            autoFocus={comparando === false}
             onClick={() => setComparando(true)}
           >
-            <img src={original} alt="" />
+            <img src={miniaturas.original} alt="" />
             <span>Antes</span>
           </button>
         )}
@@ -128,16 +108,33 @@ function Fotos({ prenda, ocupada }: { prenda: PrendaJson; ocupada: boolean }) {
     <div className="foto-detalle comparacion" data-ocupada={ocupada}>
       <figure>
         <figcaption>Antes</figcaption>
-        <img src={original} alt="Antes: tu foto" />
+        <FotoCompleta prenda={prenda} cual="original" alt="Antes: tu foto" />
       </figure>
       <figure>
         <figcaption>Después</figcaption>
-        <img src={catalogo} alt="Después: foto de catálogo" />
+        <FotoCompleta prenda={prenda} cual="catalogo" alt="Después: foto de catálogo" />
       </figure>
       <button type="button" className="boton" autoFocus onClick={() => setComparando(false)}>
         Ver en grande
       </button>
     </div>
+  );
+}
+
+interface PropsFotoCompleta {
+  prenda: PrendaJson;
+  cual: "original" | "catalogo";
+  alt: string;
+}
+
+/** Mientras llega la foto completa se ve su miniatura, que suele estar ya en el navegador. */
+function FotoCompleta({ prenda: { fotos, miniaturas }, cual, alt }: PropsFotoCompleta) {
+  return (
+    <img
+      src={fotos[cual] ?? undefined}
+      alt={alt}
+      style={{ backgroundImage: `url("${miniaturas[cual]}")` }}
+    />
   );
 }
 
@@ -164,12 +161,18 @@ function CambiarFoto({ conError, ocupada, alReprocesar, alReemplazar }: PropsCam
 }
 
 function AccionesDelDetalle({ id, alBorrar }: { id: string } & Pick<PropsDetalle, "alBorrar">) {
-  const [paso, setPaso] = useState<"nada" | "confirmar" | "borrando">("nada");
+  const [paso, setPaso] = useState<"nada" | "confirmar" | "borrando" | "sin borrar">("nada");
 
-  if (paso === "nada")
+  if (paso === "nada" || paso === "sin borrar")
     return (
       <div className="acciones">
-        <button type="button" className="boton" onClick={() => setPaso("confirmar")}>
+        <button
+          type="button"
+          className="boton"
+          // Vuelve a estar donde estaba el botón que se tocó para no borrar.
+          autoFocus={paso === "sin borrar"}
+          onClick={() => setPaso("confirmar")}
+        >
           Borrar
         </button>
         <button type="button" className="boton principal" onClick={cerrarPrenda}>
@@ -180,7 +183,7 @@ function AccionesDelDetalle({ id, alBorrar }: { id: string } & Pick<PropsDetalle
 
   async function borrar() {
     setPaso("borrando");
-    if (!(await alBorrar())) return setPaso("nada");
+    if (!(await alBorrar())) return setPaso("sin borrar");
     // Mientras se borraba, el dueño pudo volver al clóset o abrir otra prenda.
     if (estaAbierta(id)) cerrarPrenda();
   }
@@ -197,7 +200,7 @@ function AccionesDelDetalle({ id, alBorrar }: { id: string } & Pick<PropsDetalle
           className="boton"
           autoFocus
           disabled={paso === "borrando"}
-          onClick={() => setPaso("nada")}
+          onClick={() => setPaso("sin borrar")}
         >
           Cancelar
         </button>

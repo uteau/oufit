@@ -1,7 +1,7 @@
 import { PrendaOcupada, type Closet, type CualFoto, type Prenda } from "@/closet/closet";
 import { EtiquetaNoAdmitida, leerCambios } from "@/closet/etiquetas";
 import { leerFiltros } from "@/closet/filtros";
-import { FotoNoAdmitida, TIPOS_DE_FOTO } from "@/closet/foto";
+import { FotoNoAdmitida, reducir, TIPOS_DE_FOTO } from "@/closet/foto";
 import { MENSAJE_PESO, PESO_MAXIMO, type ErrorJson, type ListaJson, type PrendaJson } from "./contrato";
 
 /** Lo que el formulario añade alrededor de la foto. */
@@ -13,24 +13,31 @@ export type Api = (peticion: Request) => Promise<Response>;
 
 const OCUPADA = "Esta prenda ya se está procesando. Espera a que termine.";
 
+/** Parámetro que pide la foto reducida. */
+const MINIATURA = "miniatura";
+
 /** La versión hace que el navegador no muestre una foto vieja que guardó en su caché. */
 const direccionDeFoto = (id: string, cual: CualFoto, version: string) =>
   `/api/prendas/${id}/fotos/${cual}${version && `?v=${version}`}`;
 
-const aJson = (prenda: Prenda): PrendaJson => ({
-  id: prenda.id,
-  creadaEn: prenda.creadaEn,
-  estado: prenda.estado,
-  error: prenda.error,
-  fotos: {
-    original: direccionDeFoto(prenda.id, "original", prenda.versiones.original),
-    catalogo:
-      prenda.versiones.catalogo === null
-        ? null
-        : direccionDeFoto(prenda.id, "catalogo", prenda.versiones.catalogo),
-  },
-  etiquetas: prenda.etiquetas,
-});
+const enMiniatura = (direccion: string) =>
+  `${direccion}${direccion.includes("?") ? "&" : "?"}${MINIATURA}=1`;
+
+function aJson(prenda: Prenda): PrendaJson {
+  const { id, versiones } = prenda;
+  const original = direccionDeFoto(id, "original", versiones.original);
+  const catalogo =
+    versiones.catalogo === null ? null : direccionDeFoto(id, "catalogo", versiones.catalogo);
+  return {
+    id,
+    creadaEn: prenda.creadaEn,
+    estado: prenda.estado,
+    error: prenda.error,
+    fotos: { original, catalogo },
+    miniaturas: { original: enMiniatura(original), catalogo: catalogo && enMiniatura(catalogo) },
+    etiquetas: prenda.etiquetas,
+  };
+}
 
 const error = (estado: number, mensaje: string) =>
   Response.json({ error: mensaje } satisfies ErrorJson, { status: estado });
@@ -122,9 +129,11 @@ export function crearApi(closet: Closet): Api {
     return (await closet.borrar(id)) ? new Response(null, { status: 204 }) : error(404, NO_ESTA);
   }
 
-  async function servirFoto(id: string, cual: CualFoto) {
-    const foto = await closet.foto(id, cual);
-    if (!foto) return error(404, "No encontramos esa foto.");
+  async function servirFoto(id: string, cual: CualFoto, enPequeno: boolean) {
+    const guardada = await closet.foto(id, cual);
+    if (!guardada) return error(404, "No encontramos esa foto.");
+    // Se reduce al pedirla, sin guardarla: sirve igual para las prendas antiguas y tarda poco.
+    const foto = enPequeno ? await reducir(guardada) : guardada;
     return new Response(foto.bytes, {
       headers: {
         "Content-Type": TIPOS_DE_FOTO[foto.formato],
@@ -136,9 +145,8 @@ export function crearApi(closet: Closet): Api {
 
   async function atender(peticion: Request): Promise<Response> {
     const { method: metodo } = peticion;
-    const [api, recurso, id, parte, cual, ...resto] = new URL(peticion.url).pathname
-      .split("/")
-      .slice(1);
+    const { pathname, searchParams } = new URL(peticion.url);
+    const [api, recurso, id, parte, cual, ...resto] = pathname.split("/").slice(1);
 
     if (api === "api" && recurso === "prendas" && resto.length === 0) {
       if (!id && metodo === "POST") return recibirFoto(peticion, 201, (bytes) => closet.agregar(bytes));
@@ -146,7 +154,7 @@ export function crearApi(closet: Closet): Api {
       if (id && !parte && metodo === "GET") return consultar(id);
       if (id && !parte && metodo === "DELETE") return borrar(id);
       if (id && parte === "fotos" && metodo === "GET" && (cual === "original" || cual === "catalogo"))
-        return servirFoto(id, cual);
+        return servirFoto(id, cual, searchParams.has(MINIATURA));
       if (id && parte === "fotos" && cual === "original" && metodo === "PUT")
         return recibirFoto(peticion, 202, (bytes) => closet.reemplazarFoto(id, bytes));
       if (id && parte === "etiquetas" && !cual && metodo === "PATCH") return corregir(peticion, id);

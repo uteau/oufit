@@ -1,4 +1,4 @@
-import type { Page } from "@playwright/test";
+import type { Locator, Page } from "@playwright/test";
 import sharp from "sharp";
 import { expect, test } from "./app";
 
@@ -69,7 +69,7 @@ for (const [nombre, ancho, alto] of [
       abajo: esMarca(mitadX, info.height - 1 - arriba),
     }).toEqual({ izquierda: true, derecha: true, arriba: true, abajo: true });
 
-    const cuadro = (await page.getByRole("listitem").filter({ has: imagen }).boundingBox())!;
+    const cuadro = (await imagen.locator("..").boundingBox())!;
     expect(cuadro.height).toBeCloseTo((await imagen.boundingBox())!.height, 0);
     expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(390);
   });
@@ -82,7 +82,7 @@ test("una foto tomada con el celular en vertical se ve derecha", async ({ page, 
     await img.decode();
     return [img.naturalWidth, img.naturalHeight];
   });
-  expect(medidas).toEqual([1200, 1600]);
+  expect(medidas).toEqual([600, 800]);
 });
 
 test("un archivo rechazado explica por qué", async ({ page, app }) => {
@@ -371,4 +371,38 @@ test("reprocesar una prenda borrada en otro dispositivo lo dice y la quita de la
   await expect(page.getByText("No encontramos esa prenda.")).toBeVisible();
   await expect(page.getByText("Tu clóset está vacío")).toBeVisible();
   expect(new URL(page.url()).search).toBe("");
+});
+
+test("la cuadrícula usa fotos ligeras y el detalle, la completa", async ({ page, app }) => {
+  const ancho = (imagen: Locator) =>
+    imagen.evaluate(async (img: HTMLImageElement) => (await img.decode(), img.naturalWidth));
+  const detalle = await abrirNueva(page, app.url, await foto(1200, 1600).toBuffer());
+
+  expect(await ancho(detalle.getByRole("img", { name: "Prenda" }))).toBe(1200);
+  await page.goBack();
+  await expect(detalle).toBeHidden();
+  expect(await ancho(page.getByRole("img"))).toBe(600);
+});
+
+test("el detalle se maneja con el teclado sin perder el foco, y un doble toque no sale de la app", async ({
+  page,
+  app,
+}) => {
+  const detalle = await abrirNueva(page, app.url, await foto(40, 30).toBuffer());
+  const boton = (name: string) => detalle.getByRole("button", { name });
+
+  await boton("Comparar con la foto original").press("Enter");
+  await expect(boton("Ver en grande")).toBeFocused();
+  await boton("Ver en grande").press("Enter");
+  await expect(boton("Comparar con la foto original")).toBeFocused();
+  await boton("Borrar").press("Enter");
+  await expect(boton("Cancelar")).toBeFocused();
+  await boton("Cancelar").press("Enter");
+  await expect(boton("Borrar")).toBeFocused();
+
+  await boton("Volver al clóset").dblclick({ noWaitAfter: true });
+  await expect(detalle).toBeHidden();
+  await page.waitForTimeout(300);
+  expect(page.url()).toBe(`${app.url}/`);
+  await expect(page.getByRole("link", { name: /^Prenda/ })).toBeFocused();
 });

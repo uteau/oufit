@@ -2,7 +2,8 @@
 
 import { useSearchParams } from "next/navigation";
 import { CAMPOS, type Campo } from "@/closet/etiquetas";
-import { filtrosDe } from "@/closet/filtros";
+import { filtrosDe, type Filtros } from "@/closet/filtros";
+import { abrirEncima, cambiarDireccion, cerrarEncima } from "./direccion";
 
 export interface Filtro {
   campo: Campo;
@@ -11,12 +12,6 @@ export interface Filtro {
 
 // Los filtros viven en la dirección, como la prenda abierta: siguen ahí al recargar o al volver
 // del detalle. No añaden pasos al historial, para que "atrás" no los deshaga uno a uno.
-function cambiarDireccion(cambiar: (parametros: URLSearchParams) => void): void {
-  const { pathname, search } = window.location;
-  const parametros = new URLSearchParams(search);
-  cambiar(parametros);
-  window.history.replaceState(null, "", parametros.size ? `?${parametros}` : pathname);
-}
 
 /** Pone el filtro o, si ya estaba, lo quita. */
 export const alternarFiltro = ({ campo, valor }: Filtro) =>
@@ -25,8 +20,16 @@ export const alternarFiltro = ({ campo, valor }: Filtro) =>
     else parametros.append(campo, valor);
   });
 
-export const quitarFiltros = () =>
-  cambiarDireccion((parametros) => CAMPOS.forEach((campo) => parametros.delete(campo)));
+/** Deja puestos solo estos filtros. */
+export const ponerFiltros = (filtros: Partial<Filtros>) =>
+  cambiarDireccion((parametros) => {
+    for (const campo of CAMPOS) {
+      parametros.delete(campo);
+      for (const valor of filtros[campo] ?? []) parametros.append(campo, valor);
+    }
+  });
+
+export const quitarFiltros = () => ponerFiltros({});
 
 /** Los filtros por campo y, en `activos`, uno por uno. */
 export function useFiltros() {
@@ -36,3 +39,10 @@ export function useFiltros() {
   );
   return { filtros, activos };
 }
+
+const HOJA = "hoja";
+const DE_FILTROS = "filtros";
+
+export const abrirHojaDeFiltros = () => abrirEncima(HOJA, DE_FILTROS);
+export const cerrarHojaDeFiltros = () => cerrarEncima(HOJA);
+export const useHojaDeFiltros = () => useSearchParams().get(HOJA) === DE_FILTROS;

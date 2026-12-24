@@ -76,3 +76,64 @@ test("una prenda recién subida se ve aunque hubiera filtros activos", async ({ 
   await expect(page.getByRole("link", { name: /^Prenda/ })).toBeVisible();
   await expect(page.getByText("2 prendas", { exact: true })).toBeVisible();
 });
+
+test('"atrás" con los filtros abiertos los cierra, conserva lo elegido y no sale de la app', async ({
+  page,
+  app,
+}) => {
+  await agregar(page, app, { tipo: "abrigo" });
+  await agregar(page, app, { tipo: "vestido" });
+  await page.goto(app.url);
+  const hoja = page.getByRole("dialog", { name: "Filtrar" });
+  const prendas = page.getByRole("main").getByRole("link");
+  const filtrar = page.getByRole("button", { name: "Filtrar" });
+
+  await filtrar.click();
+  await hoja.getByLabel("Abrigo").click();
+  await expect(hoja.getByRole("button", { name: "Ver 1 prenda" })).toBeVisible();
+  await page.goBack();
+
+  await expect(hoja).toBeHidden();
+  await expect(prendas).toHaveCount(1);
+  expect(new URL(page.url()).search).toBe("?tipo=abrigo");
+
+  // Tampoco sale un doble toque al cerrar, ni la tecla Escape.
+  await filtrar.click();
+  await hoja.getByRole("button", { name: "Ver 1 prenda" }).dblclick({ noWaitAfter: true });
+  await expect(hoja).toBeHidden();
+  await filtrar.click();
+  await expect(hoja).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(hoja).toBeHidden();
+  await expect(filtrar).toBeFocused();
+  expect(page.url()).toBe(`${app.url}/?tipo=abrigo`);
+
+  // Al recargar con la hoja abierta, sigue abierta y se cierra igual.
+  await filtrar.click();
+  await expect(hoja).toBeVisible();
+  await page.reload();
+  await hoja.getByLabel("Vestido").click();
+  await hoja.getByRole("button", { name: "Ver 2 prendas" }).click();
+  await expect(hoja).toBeHidden();
+  await expect(prendas).toHaveCount(2);
+  expect(page.url()).toBe(`${app.url}/?tipo=vestido&tipo=abrigo`);
+});
+
+test("al quitar filtros con el teclado, el foco no se pierde", async ({ page, app }) => {
+  await agregar(page, app, { tipo: "abrigo", color: "negro" });
+  await page.goto(`${app.url}/?tipo=abrigo&color=negro`);
+  const filtrar = page.getByRole("button", { name: "Filtrar" });
+
+  for (const nombre of ["Quitar el filtro Negro", "Quitar el filtro Abrigo"]) {
+    await page.getByRole("button", { name: nombre }).focus();
+    await page.keyboard.press("Enter");
+    await expect(page.getByRole("button", { name: nombre })).toBeHidden();
+    await expect(filtrar).toBeFocused();
+  }
+
+  await page.goto(`${app.url}/?tipo=calzado`);
+  await page.getByRole("button", { name: "Quitar los filtros" }).focus();
+  await page.keyboard.press("Enter");
+  await expect(page.getByRole("main").getByRole("link")).toHaveCount(1);
+  await expect(filtrar).toBeFocused();
+});

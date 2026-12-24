@@ -37,9 +37,6 @@ export type Correccion = CambiosDeEtiquetas | ((actuales: Etiquetas) => CambiosD
 /** Una foto nueva que se está subiendo, o la misma, que se vuelve a procesar. */
 export type CambioDeFoto = "subiendo" | "reprocesando";
 
-/** La foto que representa a la prenda: la original, mientras no haya otra mejor. */
-export const fotoDe = ({ fotos }: PrendaJson) => fotos.catalogo ?? fotos.original;
-
 /** Las prendas del clóset, al día mientras alguna se procesa. */
 export function useCloset() {
   // Lo último que confirmó el servidor.

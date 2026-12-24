@@ -130,6 +130,10 @@ test("un clóset creado antes de las etiquetas se abre con sus prendas y se pued
       original: "/api/prendas/vieja/fotos/original",
       catalogo: "/api/prendas/vieja/fotos/catalogo",
     },
+    miniaturas: {
+      original: "/api/prendas/vieja/fotos/original?miniatura=1",
+      catalogo: "/api/prendas/vieja/fotos/catalogo?miniatura=1",
+    },
     etiquetas: { tipo: null, color: null, estilo: null, temporadas: null },
   });
   await corregir(api, "vieja", { tipo: "calzado" });

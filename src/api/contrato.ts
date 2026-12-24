@@ -9,6 +9,8 @@ export interface PrendaJson {
   /** Mensaje para mostrar tal cual si el estado es `error`; si no, null. */
   error: string | null;
   fotos: { original: string; catalogo: string | null };
+  /** Las mismas fotos, ligeras: para la cuadrícula y otros cuadros pequeños. */
+  miniaturas: { original: string; catalogo: string | null };
   etiquetas: Etiquetas;
 }
 

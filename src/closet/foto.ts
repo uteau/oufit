@@ -31,3 +31,17 @@ export async function reconocerFoto(bytes: Uint8Array<ArrayBuffer>): Promise<Fot
   }
   throw new FotoNoAdmitida("Formato no admitido");
 }
+
+/** Alcanza para una columna de la cuadrícula en la pantalla de un celular (unos 195 px, a 3x). */
+const ANCHO_DE_MINIATURA = 600;
+
+/** La misma foto, entera y derecha, con el tamaño justo para verla en pequeño. */
+export async function reducir({ bytes }: Foto): Promise<Foto> {
+  const reducida = await sharp(bytes, { failOn: "truncated" })
+    .autoOrient()
+    .resize(ANCHO_DE_MINIATURA, ANCHO_DE_MINIATURA * 2, { fit: "inside", withoutEnlargement: true })
+    // Sin perder nitidez en el color: la ropa roja o azul se vería borrosa.
+    .webp({ quality: 85, smartSubsample: true })
+    .toBuffer();
+  return { bytes: new Uint8Array(reducida), formato: "webp" };
+}

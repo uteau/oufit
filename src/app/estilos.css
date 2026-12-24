@@ -2,10 +2,12 @@
   --tinta: #161616;
   --tinta-suave: #5c5c5c;
   --papel: #ffffff;
+  --linea: #dededb;
   /* El mismo de FONDO en src/closet/fotografo-local.ts: si difieren, se nota el borde de las fotos. */
   --fondo-foto: #f1f1ef;
   --alerta: #a3180f;
   --margen: 16px;
+  --revista: var(--letra-revista), Didot, "Bodoni MT", Georgia, serif;
 }
 
 * { box-sizing: border-box; margin: 0; }
@@ -19,66 +21,60 @@ body {
   font: 400 1rem/1.5 system-ui, sans-serif;
 }
 
-h1, h2 { font-family: Didot, "Bodoni MT", "Playfair Display", Georgia, serif; font-weight: 400; }
-h1 { font-size: 2rem; line-height: 1; }
-h2 { font-size: 1.75rem; line-height: 1.15; }
+/* La letra se afina sola al crecer. En tamaños medianos se limita, para que no pierda trazos. */
+h1, h2 { font-family: var(--revista); font-weight: 400; text-wrap: balance; }
+h2 { font-variation-settings: "opsz" 24; }
+.pie .nombre, .opciones legend, .comparacion figcaption, .guia li::before { font-variation-settings: "opsz" 11; }
+h1 { font-size: 4rem; line-height: 0.9; letter-spacing: -0.03em; }
+h2 { font-size: 2.25rem; line-height: 1.05; letter-spacing: -0.01em; }
 
 .cabecera, main, .acciones, .barra > p, .filtros-activos { width: 100%; margin-inline: auto; }
-.cabecera, main { max-width: 1200px; }
+.cabecera, main { max-width: 1600px; }
 /* La barra ya trae sus márgenes: así queda alineada con la cuadrícula. */
-.acciones, .barra > p, .filtros-activos { max-width: calc(1200px - 2 * var(--margen)); }
+.acciones, .barra > p, .filtros-activos { max-width: calc(1600px - 2 * var(--margen)); }
 
-.cabecera {
+.cabecera { padding: 20px var(--margen) 12px; }
+main { flex: 1; padding: 0 var(--margen) 32px; }
+
+/* Cuántas prendas hay y cómo fotografiarlas, en una línea sobre las fotos. */
+.indice {
   display: flex;
-  align-items: baseline;
+  flex-wrap: wrap;
+  align-items: center;
   justify-content: space-between;
-  padding: 20px var(--margen) 16px;
+  column-gap: 16px;
+  color: var(--tinta-suave);
 }
-.cabecera p, .aviso { color: var(--tinta-suave); }
+.indice > p { padding-block: 10px; }
+.indice details[open] { flex-basis: 100%; }
 
-main { flex: 1; padding: 0 var(--margen) 24px; }
+.mensaje { max-width: 34rem; padding-top: 10dvh; }
+.mensaje > p { margin: 14px 0 28px; color: var(--tinta-suave); }
+.mensaje > .boton { min-width: 200px; }
 
-.vacio { max-width: 34rem; padding-top: 12vh; }
-.vacio > p { margin: 12px 0 28px; color: var(--tinta-suave); }
+.guia { display: grid; gap: 14px; padding: 0; list-style: none; counter-reset: paso; }
+.guia li { display: grid; grid-template-columns: 2rem 1fr; align-items: baseline; counter-increment: paso; }
+.guia li::before { content: counter(paso); font: 400 1.5rem/1 var(--revista); }
+summary { width: fit-content; padding-block: 10px; cursor: pointer; }
+.ayuda .guia { max-width: 34rem; padding-block: 8px 24px; color: var(--tinta); }
 
-.guia { display: grid; gap: 8px; padding-left: 1.4em; }
-.ayuda { margin-bottom: 16px; }
-.ayuda summary { padding-block: 10px; cursor: pointer; }
-.ayuda .guia { padding-block: 4px 12px; }
-
+/* En el celular las fotos llegan al borde de la pantalla. */
 .cuadricula {
   display: grid;
   grid-template-columns: repeat(auto-fill, minmax(min(150px, 45%), 1fr));
-  gap: 8px;
+  gap: 0 2px;
+  margin-inline: calc(-1 * var(--margen));
   padding: 0;
   list-style: none;
 }
-@media (min-width: 700px) {
-  :root { --margen: 32px; }
-  .cuadricula { grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: 16px; }
-}
-
-.prenda { position: relative; aspect-ratio: 3 / 4; background: var(--fondo-foto); }
 .prenda a { display: block; height: 100%; color: inherit; text-decoration: none; }
-.prenda img { display: block; width: 100%; height: 100%; object-fit: contain; }
+.marco { display: block; aspect-ratio: 3 / 4; background: var(--fondo-foto); }
+.marco img { display: block; width: 100%; height: 100%; object-fit: contain; }
 .prenda[data-estado="procesando"] img { opacity: 0.5; }
-.estado {
-  position: absolute;
-  inset: auto 0 0;
-  padding: 6px 10px;
-  background: var(--papel);
-  font-size: 0.875rem;
-}
+.pie { display: grid; padding: 10px 12px 28px; color: var(--tinta-suave); font-size: 0.875rem; line-height: 1.4; }
+.pie .nombre { color: var(--tinta); font: 400 1.25rem/1.2 var(--revista); }
 .prenda[data-estado="error"] .estado { color: var(--alerta); }
-.incompleta {
-  position: absolute;
-  top: 8px;
-  left: 8px;
-  padding: 2px 8px;
-  border: 1px solid var(--tinta);
-  background: var(--papel);
-  font-size: 0.75rem;
-}
+.incompleta { width: fit-content; border-bottom: 1px solid; color: var(--tinta); }
 
 /* Las acciones quedan al alcance del pulgar. */
 .barra {
@@ -86,12 +82,13 @@ main { flex: 1; padding: 0 var(--margen) 24px; }
   bottom: 0;
   padding: 12px var(--margen) calc(12px + env(safe-area-inset-bottom));
   background: var(--papel);
-  border-top: 1px solid #dededb;
+  border-top: 1px solid var(--linea);
 }
 .barra > p:not(:empty) { padding-bottom: 10px; }
 .error { color: var(--alerta); }
 .subiendo { color: var(--tinta-suave); }
-.acciones { display: grid; grid-auto-flow: column; grid-auto-columns: 1fr; gap: 8px; }
+/* Cada botón se ensancha según su texto, para que quepan en una línea. */
+.acciones { display: grid; grid-auto-flow: column; grid-auto-columns: auto; gap: 8px; }
 
 /* Se reparten en varias líneas para que se vean todos; si son muchísimos, se desplazan. */
 .filtros-activos { display: flex; flex-wrap: wrap; gap: 8px; max-height: 164px; padding-bottom: 10px; overflow-y: auto; }
@@ -103,11 +100,12 @@ main { flex: 1; padding: 0 var(--margen) 24px; }
   display: grid;
   place-items: center;
   min-height: 52px;
-  padding: 8px 12px;
+  padding: 8px 10px;
   border: 1px solid var(--tinta);
   background: var(--papel);
   color: var(--tinta);
   font: inherit;
+  font-size: 0.9375rem;
   text-align: center;
   cursor: pointer;
 }
@@ -115,10 +113,12 @@ main { flex: 1; padding: 0 var(--margen) 24px; }
 .boton input { position: absolute; inset: 0; width: 100%; opacity: 0; cursor: pointer; }
 .boton:disabled, .boton:has(:disabled) { opacity: 0.5; }
 .boton.peligro { border-color: var(--alerta); background: var(--alerta); color: var(--papel); }
-.boton:focus-visible, .miniatura:focus-visible, .filtros-activos button:focus-visible, .prenda a:focus-visible, .opcion:has(:focus-visible), .boton:has(:focus-visible), summary:focus-visible {
+:focus-visible, .opcion:has(:focus-visible), .boton:has(:focus-visible) {
   outline: 3px solid #2f6fde;
   outline-offset: 2px;
 }
+/* Las fotos llegan al borde de la pantalla: por fuera, el foco quedaría cortado. */
+.prenda a:focus-visible { outline-offset: -3px; }
 
 /* El detalle ocupa toda la pantalla, con sus acciones siempre a la vista. */
 html:has(dialog[open]) { overflow: hidden; }
@@ -136,7 +136,7 @@ html:has(dialog[open]) { overflow: hidden; }
 .contenido-detalle { flex: 1; min-height: 0; overflow-y: auto; }
 /* Deja asomar las etiquetas: así se entiende que hay más abajo. */
 .foto-detalle { position: relative; height: 56dvh; background: var(--fondo-foto); }
-.foto-detalle img { display: block; width: 100%; height: 100%; object-fit: contain; }
+.foto-detalle img { display: block; width: 100%; height: 100%; background: center / contain no-repeat; object-fit: contain; }
 .foto-detalle[data-ocupada="true"] img { opacity: 0.5; }
 .miniatura {
   position: absolute;
@@ -154,16 +154,17 @@ html:has(dialog[open]) { overflow: hidden; }
 .foto-detalle .miniatura img { height: 84px; object-fit: cover; }
 .comparacion { display: grid; grid-template: minmax(0, 1fr) auto / 1fr 1fr; gap: 2px; }
 .comparacion figure { display: flex; flex-direction: column; min-width: 0; min-height: 0; }
-.comparacion figcaption { padding: 8px; text-align: center; }
+.comparacion figcaption { padding: 12px 8px 8px; font: 400 1.25rem/1.2 var(--revista); text-align: center; }
 .comparacion img { flex: 1; min-height: 0; }
 .comparacion .boton { grid-column: 1 / -1; justify-self: center; min-height: 44px; margin: 8px; }
 .cambiar-foto { margin: 8px 0 0; }
 .cambiar-foto > p { padding-bottom: 12px; color: var(--tinta-suave); }
 .cambiar-foto > .boton { width: 100%; margin-bottom: 8px; }
+.cambiar-foto .acciones { grid-auto-columns: 1fr; }
 .datos-detalle { padding: 20px var(--margen) 28px; }
-.datos-detalle .subida { color: var(--tinta-suave); }
+.datos-detalle .subida { margin-top: 6px; color: var(--tinta-suave); }
 .datos-detalle [role="status"], .datos-detalle .error { margin-top: 8px; }
-.pregunta { max-width: calc(1200px - 2 * var(--margen)); margin: 0 auto 10px; }
+.pregunta { max-width: calc(1600px - 2 * var(--margen)); margin: 0 auto 10px; }
 
 /* Los filtros suben desde abajo y dejan ver parte del clóset. */
 .hoja {
@@ -176,13 +177,14 @@ html:has(dialog[open]) { overflow: hidden; }
   background: var(--papel);
   color: var(--tinta);
 }
+.hoja::backdrop { background: rgb(0 0 0 / 0.4); }
 .hoja[open] { display: flex; flex-direction: column; }
 .contenido-hoja { flex: 1; min-height: 0; padding: 0 var(--margen) 20px; overflow-y: auto; }
 
-.etiquetas { display: grid; gap: 22px; margin-top: 22px; }
+.etiquetas { display: grid; gap: 24px; margin-top: 24px; }
 .opciones { display: flex; flex-wrap: wrap; gap: 8px; min-width: 0; padding: 0; border: 0; }
-.opciones legend { padding: 0 0 8px; }
-.nota { color: var(--tinta-suave); }
+.opciones legend { padding: 0 0 10px; font: 400 1.25rem/1.2 var(--revista); }
+.nota { color: var(--tinta-suave); font: 400 0.875rem/1.2 system-ui, sans-serif; }
 .opcion {
   position: relative;
   display: inline-flex;
@@ -190,7 +192,8 @@ html:has(dialog[open]) { overflow: hidden; }
   gap: 8px;
   min-height: 44px;
   padding: 0 14px;
-  border: 1px solid #b9b9b5;
+  border: 1px solid var(--linea);
+  font-size: 0.9375rem;
   cursor: pointer;
 }
 .opcion input { position: absolute; inset: 0; width: 100%; height: 100%; margin: 0; opacity: 0; cursor: pointer; }
@@ -199,8 +202,21 @@ html:has(dialog[open]) { overflow: hidden; }
 .opciones[data-sugeridos="true"] .opcion:has(:checked) { border: 2px dashed var(--tinta); padding: 0 13px; background: var(--fondo-foto); color: var(--tinta); }
 .muestra { width: 16px; height: 16px; border: 1px solid #b9b9b5; border-radius: 50%; }
 
+@media (min-width: 700px) {
+  :root { --margen: 40px; }
+  h1 { font-size: 6rem; }
+  h2 { font-size: 3rem; }
+  .cabecera { padding-block: 32px 16px; }
+  .cuadricula { grid-template-columns: repeat(auto-fill, minmax(230px, 1fr)); gap: 0 12px; margin-inline: 0; }
+  .pie { padding-inline: 0; }
+  .barra { padding-block: 16px; }
+  .acciones { grid-auto-columns: minmax(180px, max-content); justify-content: center; }
+  .barra > p, .pregunta { text-align: center; }
+  .filtros-activos { justify-content: center; }
+}
+
 @media (min-width: 900px) {
   .contenido-detalle { display: grid; grid-template-columns: 1fr 1fr; overflow: hidden; }
   .foto-detalle { height: auto; min-height: 0; }
-  .datos-detalle { max-width: 40rem; padding-block: 40px; overflow-y: auto; }
+  .datos-detalle { max-width: 44rem; padding-block: 48px; overflow-y: auto; }
 }
