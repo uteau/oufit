@@ -4,7 +4,7 @@ import { mkdir, readdir, readFile, rm, writeFile } from "node:fs/promises";
 import { basename, extname, join, parse } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import type { Etiquetador } from "./etiquetador";
-import type { CambiosDeEtiquetas, Etiquetas } from "./etiquetas";
+import { soloAdmitidas, type CambiosDeEtiquetas, type Etiquetas } from "./etiquetas";
 import {
   COLUMNA_ETIQUETAS, crearTablaDeEtiquetas, fijarEtiquetas, leerEtiquetas,
 } from "./etiquetas-guardadas";
@@ -203,8 +203,10 @@ export function abrirCloset({ carpeta, duenoId, fotografo, etiquetador }: Opcion
       );
       // Las etiquetas son opcionales: si el Etiquetador falla, la prenda termina igual.
       try {
-        const sugerencias = await etiquetador.sugerir(original);
-        if (!abandonada(id)) fijarEtiquetas(db, id, sugerencias, "ia");
+        // Se envía la de catálogo: no lleva lo que había alrededor de la prenda.
+        const sugerencias = await etiquetador.sugerir(foto);
+        if (sugerencias && !abandonada(id))
+          fijarEtiquetas(db, id, soloAdmitidas(sugerencias), "ia");
       } catch (causa) {
         console.error(`No se pudo etiquetar la prenda ${id}`, causa);
       }

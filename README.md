@@ -14,9 +14,27 @@ npm start
 
 En la computadora, abre <http://localhost:3000>.
 
-La primera prenda tarda más: oufit descarga el modelo que recorta la ropa (224 MB) y lo guarda en `datos/modelos/`. Después ya no necesita internet.
+La primera prenda tarda más: oufit descarga el modelo que recorta la ropa (224 MB) y lo guarda en `datos/modelos/`. Después ya no necesita internet, salvo para las sugerencias de la IA, si las activas.
 
-Todo ocurre en tu computadora, gratis y sin claves. Recortar una foto usa unos 7 GB de memoria durante unos segundos. En WSL2, comprueba que haya esa memoria disponible con `free -h`.
+Las fotos se recortan en tu computadora, gratis y sin claves. Recortar una foto usa unos 7 GB de memoria durante unos segundos. En WSL2, comprueba que haya esa memoria disponible con `free -h`.
+
+## Etiquetas sugeridas por la IA (opcional)
+
+Gemini puede sugerir el tipo, el color, el estilo y las temporadas de cada prenda. Sin activarlo, o si Gemini falla, las etiquetas se ponen a mano.
+
+**Antes de activarlo, ten en cuenta:**
+
+- **Tus fotos salen de tu computadora.** Cada vez que subes una prenda, la vuelves a procesar o cambias su foto, su foto de catálogo se envía a Google. Con el plan gratuito, Google puede usarla para mejorar sus productos y puede verla una persona ([condiciones](https://aistudio.google.com/docs/terms)). Evita fotos con caras, documentos u otros datos personales.
+- **oufit no puede garantizar que sea gratis.** Solo admite modelos con plan gratuito, pero Google los cobra si el proyecto de tu key tiene facturación, y oufit no puede saberlo.
+
+Para activarlo:
+
+1. Crea una key en <https://aistudio.google.com/apikey>.
+2. En <https://aistudio.google.com/projects>, busca el proyecto de esa key. La columna *Billing Tier* debe decir "Set up billing": significa que no tiene facturación. Si dice otra cosa, usa una key de otro proyecto.
+3. Si aún no tienes `.env`, créalo con `cp .env.example .env`. Escribe la key en `LLM_API_KEY`, solo en ese archivo.
+4. Reinicia la app.
+
+Las sugerencias aparecen con borde punteado en el detalle de la prenda. Al tocar una opción, la etiqueta pasa a ser tuya y la IA ya no la cambia. Si no llegan, la terminal donde corre la app dice por qué. Para desactivarlo, deja `LLM_API_KEY` vacía y reinicia.
 
 ## Abrirla desde el celular
 

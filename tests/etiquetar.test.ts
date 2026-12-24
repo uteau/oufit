@@ -1,5 +1,7 @@
 import { expect, test } from "vitest";
-import { corregir, esperarEstado, fotoJpg, levantarApi, listar, pedir, subir } from "./ayudas";
+import {
+  corregir, esperarEstado, fotoJpg, fotoPng, levantarApi, listar, pedir, reprocesar, subir,
+} from "./ayudas";
 
 const SIN_ETIQUETAS = { tipo: null, color: null, estilo: null, temporadas: null };
 
@@ -122,4 +124,61 @@ test("si el dueño quitó todas las temporadas, la IA no las vuelve a poner", as
 
   const { etiquetas } = await (await corregir(api, id, { temporadas: ["otoño"] })).json();
   expect(etiquetas.temporadas).toEqual({ valor: ["otoño"], origen: "dueno" });
+});
+
+test("un valor sugerido que no está en las listas se descarta y deja el campo vacío", async () => {
+  const { prenda } = await conPrenda({
+    etiquetador: {
+      sugerir: async () => ({
+        tipo: "sombrero",
+        color: "negro",
+        estilo: ["casual"],
+        temporadas: ["verano", "lluvia", "verano"],
+        talla: "M",
+      }),
+    },
+  });
+
+  expect(prenda.etiquetas).toEqual({
+    ...SIN_ETIQUETAS,
+    color: { valor: "negro", origen: "ia" },
+    temporadas: { valor: ["verano"], origen: "ia" },
+  });
+});
+
+test("si el Etiquetador falla, la prenda termina lista y se etiqueta a mano", async () => {
+  const { api, id, prenda } = await conPrenda({
+    etiquetador: { sugerir: () => Promise.reject(new Error("sin cupo")) },
+  });
+  expect(prenda).toMatchObject({ error: null, etiquetas: SIN_ETIQUETAS });
+
+  const { etiquetas } = await (await corregir(api, id, { tipo: "abrigo" })).json();
+  expect(etiquetas.tipo).toEqual({ valor: "abrigo", origen: "dueno" });
+});
+
+test("al reprocesar, las sugerencias nuevas sustituyen a todas las anteriores; si no hay, siguen las de antes", async () => {
+  const respuestas = [
+    async () => ({ tipo: "abrigo", estilo: "formal", temporadas: ["invierno"] }),
+    async () => ({ tipo: "vestido", estilo: "desconocido" }),
+    async () => Promise.reject(new Error("sin cupo")),
+    async () => null,
+  ];
+  const { api, id } = await conPrenda({ etiquetador: { sugerir: () => respuestas.shift()!() } });
+
+  for (let i = 0; i < 3; i++) {
+    await reprocesar(api, id);
+    const { etiquetas } = await esperarEstado(api, id, "lista");
+    expect(etiquetas).toEqual({ ...SIN_ETIQUETAS, tipo: { valor: "vestido", origen: "ia" } });
+  }
+  expect(respuestas).toEqual([]);
+});
+
+test("el Etiquetador recibe la foto de catálogo, sin lo que rodeaba a la prenda", async () => {
+  const catalogo = { bytes: await fotoPng(), formato: "png" } as const;
+  const recibidas: unknown[] = [];
+  await conPrenda({
+    fotografo: { fotografiar: async () => catalogo },
+    etiquetador: { sugerir: async (foto) => (recibidas.push(foto), null) },
+  });
+  expect(recibidas).toEqual([catalogo]);
 });

@@ -1,7 +1,8 @@
 import { join } from "node:path";
 import { crearApi, type Api } from "@/api/api";
 import { abrirCloset } from "@/closet/closet";
-import { etiquetadorVacio } from "@/closet/etiquetador";
+import type { Etiquetador } from "@/closet/etiquetador";
+import { crearEtiquetadorDeGemini } from "@/closet/etiquetador-gemini";
 import { crearBirefnet } from "@/closet/birefnet";
 import type { Fotografo } from "@/closet/fotografo";
 import { fotografoDePago } from "@/closet/fotografo-de-pago";
@@ -25,6 +26,20 @@ function elegirFotografo(carpeta: string): Fotografo {
   }
 }
 
+function elegirEtiquetador(): Etiquetador {
+  // Para las pruebas de navegador: no llama a Google.
+  if (process.env.OUFIT_ETIQUETADOR === "simulado")
+    return {
+      sugerir: async () => ({
+        tipo: "abrigo", color: "negro", estilo: "formal", temporadas: ["otoño", "invierno"],
+      }),
+    };
+  return crearEtiquetadorDeGemini({
+    key: process.env.LLM_API_KEY,
+    modelo: process.env.LLM_MODELO,
+  });
+}
+
 function abrir(): Api {
   const carpeta = process.env.OUFIT_DATOS || join(process.cwd(), "datos");
   return crearApi(
@@ -32,7 +47,7 @@ function abrir(): Api {
       carpeta,
       duenoId: DUENO_UNICO,
       fotografo: elegirFotografo(carpeta),
-      etiquetador: etiquetadorVacio,
+      etiquetador: elegirEtiquetador(),
     }),
   );
 }

@@ -44,7 +44,10 @@ export function crearTablaDeEtiquetas(db: DatabaseSync): void {
   `);
 }
 
-/** Quien llama comprueba que la prenda sea del dueño. Lo que él ya fijó, la IA no lo cambia. */
+/**
+ * Quien llama comprueba que la prenda sea del dueño. Él cambia solo los campos presentes.
+ * La IA sustituye todas sus sugerencias, y lo que el dueño ya fijó no lo toca.
+ */
 export function fijarEtiquetas(
   db: DatabaseSync,
   prendaId: string,
@@ -62,10 +65,10 @@ export function fijarEtiquetas(
   try {
     for (const campo of CAMPOS) {
       const valor = cambios[campo];
-      if (valor === undefined) continue;
+      if (valor === undefined && origen === "dueno") continue;
       if (origen === "ia" && fijadaPorElDueno.get(prendaId, campo)) continue;
       quitar.run(prendaId, campo);
-      const valores = new Set<string>([valor].flat());
+      const valores = new Set<string>([valor ?? []].flat());
       if (valores.size === 0 && origen === "dueno") valores.add(VACIADA);
       for (const uno of valores) poner.run(prendaId, campo, uno, origen);
     }

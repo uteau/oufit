@@ -22,20 +22,23 @@ interface PropsOpciones<C extends Campo> {
   nota?: string;
   /** Si se pueden elegir varios a la vez. */
   varios?: boolean;
+  /** Si los elegidos los propuso la IA y el dueño aún no los ha fijado. */
+  sugeridos?: boolean;
   elegidos: readonly ValorDe<C>[];
   alElegir: (valor: ValorDe<C>) => void;
 }
 
 /** Los valores de una etiqueta, para elegir con un toque. */
 export function Opciones<C extends Campo>({
-  campo, titulo, nota, varios, elegidos, alElegir,
+  campo, titulo, nota, varios, sugeridos, elegidos, alElegir,
 }: PropsOpciones<C>) {
   const valores: readonly ValorDe<C>[] = VALORES[campo];
   return (
-    <fieldset className="opciones">
+    <fieldset className="opciones" data-sugeridos={sugeridos}>
       <legend>
         {titulo}
         {nota && <span className="nota"> ({nota})</span>}
+        {sugeridos && <span className="nota"> · sugerencia de la IA</span>}
       </legend>
       {valores.map((valor) => (
         <label key={valor} className="opcion">
@@ -44,6 +47,10 @@ export function Opciones<C extends Campo>({
             name={campo}
             checked={elegidos.includes(valor)}
             onChange={() => alElegir(valor)}
+            // Tocar la opción que propuso la IA no la cambia, pero el dueño la da por buena.
+            onClick={() => {
+              if (sugeridos && !varios && elegidos.includes(valor)) alElegir(valor);
+            }}
           />
           {campo === "color" && (
             <span

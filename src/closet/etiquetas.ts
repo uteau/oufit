@@ -51,6 +51,20 @@ export function esAdmitido(campo: Campo, valor: unknown): boolean {
     : admitidos.includes(valor);
 }
 
+/** Lo que se puede guardar de unas sugerencias. Un campo sin valores admitidos queda ausente. */
+export function soloAdmitidas(sugerencias: { [C in Campo]?: unknown }): CambiosDeEtiquetas {
+  const admitidas = CAMPOS.flatMap((campo) => {
+    const valor = sugerencias[campo];
+    // De una lista se conserva lo que sirva: una temporada desconocida no estropea las demás.
+    const util =
+      admiteVarios(campo) && Array.isArray(valor)
+        ? valor.filter((uno) => esAdmitido(campo, [uno]))
+        : valor;
+    return esAdmitido(campo, util) ? [[campo, util]] : [];
+  });
+  return Object.fromEntries(admitidas) as CambiosDeEtiquetas;
+}
+
 /** Su mensaje está en español y se le muestra al dueño tal cual. */
 export class EtiquetaNoAdmitida extends Error {}
 

@@ -222,18 +222,21 @@ function Etiquetas({ prenda, alCorregir }: Pick<PropsDetalle, "prenda" | "alCorr
       <Opciones
         campo="tipo"
         titulo="Tipo"
+        sugeridos={tipo?.origen === "ia"}
         elegidos={tipo ? [tipo.valor] : []}
         alElegir={(valor) => alCorregir({ tipo: valor })}
       />
       <Opciones
         campo="color"
         titulo="Color principal"
+        sugeridos={color?.origen === "ia"}
         elegidos={color ? [color.valor] : []}
         alElegir={(valor) => alCorregir({ color: valor })}
       />
       <Opciones
         campo="estilo"
         titulo="Estilo"
+        sugeridos={estilo?.origen === "ia"}
         elegidos={estilo ? [estilo.valor] : []}
         alElegir={(valor) => alCorregir({ estilo: valor })}
       />
@@ -242,6 +245,7 @@ function Etiquetas({ prenda, alCorregir }: Pick<PropsDetalle, "prenda" | "alCorr
         titulo="Temporada"
         nota="una o varias"
         varios
+        sugeridos={temporadas?.origen === "ia"}
         elegidos={elegidas}
         alElegir={(valor) => {
           const quitar = elegidas.includes(valor);
