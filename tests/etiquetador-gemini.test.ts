@@ -1,68 +1,14 @@
-import { once } from "node:events";
-import { createServer, type IncomingHttpHeaders } from "node:http";
-import type { AddressInfo } from "node:net";
 import sharp from "sharp";
-import { afterEach, expect, test, vi } from "vitest";
-import {
-  crearEtiquetadorDeGemini, type OpcionesDeGemini,
-} from "@/closet/etiquetador-gemini";
+import { expect, test } from "vitest";
+import { crearEtiquetadorDeGemini } from "@/closet/etiquetador-gemini";
+import type { OpcionesDeGemini } from "@/closet/gemini";
 import { corregir, esperarSugerencias, levantarApi, listar, reprocesar, subir } from "./ayudas";
+import { conRespuesta, geminiDeMentira, registrar, type Peticion, type Respuesta } from "./gemini-de-mentira";
 
 const KEY = "key-secreta-de-prueba";
 const SIN_ETIQUETAS = {
   tipo: null, clase: null, color: null, estampado: null, estilo: null, temporadas: null,
 };
-
-interface Peticion {
-  metodo: string;
-  ruta: string;
-  cabeceras: IncomingHttpHeaders;
-  cuerpo: any;
-}
-/** Sin `estado`, no responde nunca. */
-interface Respuesta {
-  estado?: number;
-  cuerpo?: unknown;
-  cabeceras?: Record<string, string>;
-}
-
-const cierres: Array<() => unknown> = [];
-afterEach(async () => {
-  vi.restoreAllMocks();
-  for (const cerrar of cierres.splice(0)) await cerrar();
-});
-
-/** Un servidor local que hace de Gemini y anota lo que recibe. */
-async function geminiDeMentira(respuesta: Respuesta) {
-  const recibidas: Peticion[] = [];
-  const servidor = createServer(async (peticion, salida) => {
-    const trozos: Buffer[] = [];
-    for await (const trozo of peticion) trozos.push(trozo as Buffer);
-    recibidas.push({
-      metodo: peticion.method!,
-      ruta: peticion.url!,
-      cabeceras: peticion.headers,
-      cuerpo: JSON.parse(Buffer.concat(trozos).toString() || "null"),
-    });
-    if (!respuesta.estado) return;
-    salida.writeHead(respuesta.estado, respuesta.cabeceras);
-    const { cuerpo } = respuesta;
-    salida.end(typeof cuerpo === "string" ? cuerpo : JSON.stringify(cuerpo));
-  }).listen(0, "127.0.0.1");
-  await once(servidor, "listening");
-  cierres.push(() => (servidor.closeAllConnections(), servidor.close()));
-  const { port } = servidor.address() as AddressInfo;
-  return { recibidas, direccion: `http://127.0.0.1:${port}` };
-}
-
-const conEtiquetas = (etiquetas: unknown, extra: object = {}): Respuesta => ({
-  estado: 200,
-  cuerpo: {
-    candidates: [
-      { content: { parts: [{ text: JSON.stringify(etiquetas) }] }, finishReason: "STOP", ...extra },
-    ],
-  },
-});
 
 /** Acostada y con una marca de giro, como la guarda un celular en vertical. */
 const fotoGrande = async () =>
@@ -75,23 +21,16 @@ const fotoGrande = async () =>
 
 /** Sube una prenda con ese Etiquetador. Devuelve también todo lo que quedó en los registros. */
 async function etiquetar(opciones: OpcionesDeGemini) {
-  const registros = (["log", "info", "warn", "error"] as const).map((nivel) =>
-    vi.spyOn(console, nivel).mockImplementation(() => {}),
-  );
+  const registro = registrar();
   const { api } = await levantarApi({ etiquetador: crearEtiquetadorDeGemini(opciones) });
   const { id } = await (await subir(api, await fotoGrande())).json();
   const prenda = await esperarSugerencias(api, id);
-  const registro = () =>
-    registros
-      .flatMap((r) => r.mock.calls.flat())
-      .map((dato) => (dato instanceof Error ? `${dato.stack} ${String(dato.cause)}` : String(dato)))
-      .join("\n");
   return { api, id, prenda, registro };
 }
 
 test("con key, una prenda nueva recibe las etiquetas que sugiere Gemini", async () => {
   const { recibidas, direccion } = await geminiDeMentira(
-    conEtiquetas({ tipo: "abrigo", clase: "blazer", color: "marrón", estampado: "cuadros", estilo: "desconocido", temporadas: ["otoño", "invierno"] }),
+    conRespuesta({ tipo: "abrigo", clase: "blazer", color: "marrón", estampado: "cuadros", estilo: "desconocido", temporadas: ["otoño", "invierno"] }),
   );
 
   const { api, prenda, registro } = await etiquetar({ key: ` ${KEY}\n`, direccion });
@@ -130,7 +69,7 @@ test("con key, una prenda nueva recibe las etiquetas que sugiere Gemini", async 
 });
 
 test("el modelo se elige por configuración", async () => {
-  const { recibidas, direccion } = await geminiDeMentira(conEtiquetas({ tipo: "abrigo" }));
+  const { recibidas, direccion } = await geminiDeMentira(conRespuesta({ tipo: "abrigo" }));
   await etiquetar({ key: KEY, modelo: "gemini-3.8-flash", direccion });
   expect(recibidas[0]!.ruta).toBe("/v1beta/models/gemini-3.8-flash:generateContent");
 });
@@ -138,7 +77,7 @@ test("el modelo se elige por configuración", async () => {
 test.each(["gemini-3.1-pro-preview", "gemini-flash-latest", "../../otro"])(
   "con un modelo fuera de la lista gratuita (%s) no llama a Gemini y lo explica",
   async (modelo) => {
-    const { recibidas, direccion } = await geminiDeMentira(conEtiquetas({ tipo: "abrigo" }));
+    const { recibidas, direccion } = await geminiDeMentira(conRespuesta({ tipo: "abrigo" }));
 
     const { prenda, registro } = await etiquetar({ key: KEY, modelo, direccion });
 
@@ -150,7 +89,7 @@ test.each(["gemini-3.1-pro-preview", "gemini-flash-latest", "../../otro"])(
 );
 
 test.each([undefined, "", "  "])("sin key (%j) no llama a Gemini y lo explica", async (key) => {
-  const { recibidas, direccion } = await geminiDeMentira(conEtiquetas({ tipo: "abrigo" }));
+  const { recibidas, direccion } = await geminiDeMentira(conRespuesta({ tipo: "abrigo" }));
   const { prenda, registro } = await etiquetar({ key, direccion });
   expect(prenda.etiquetas).toEqual(SIN_ETIQUETAS);
   expect(recibidas).toEqual([]);
@@ -159,7 +98,7 @@ test.each([undefined, "", "  "])("sin key (%j) no llama a Gemini y lo explica", 
 
 test("si Gemini no reconoce nada en la foto, el registro lo dice", async () => {
   const { direccion } = await geminiDeMentira(
-    conEtiquetas({ tipo: "desconocido", color: "desconocido", estilo: "desconocido", temporadas: [] }),
+    conRespuesta({ tipo: "desconocido", color: "desconocido", estilo: "desconocido", temporadas: [] }),
   );
   const { id, prenda, registro } = await etiquetar({ key: KEY, direccion });
   expect(prenda.etiquetas).toEqual(SIN_ETIQUETAS);
@@ -184,9 +123,9 @@ test.each<[string, Respuesta, string]>([
   ["redirección", { estado: 307, cabeceras: { Location: "/otra" } }, "No se pudo conectar"],
   ["respuesta que no es JSON", { estado: 200, cuerpo: "hola" }, "no se entiende"],
   ["foto bloqueada", { estado: 200, cuerpo: { promptFeedback: { blockReason: "SAFETY" } } }, "sin etiquetas"],
-  ["respuesta cortada", conEtiquetas({ tipo: "abrigo" }, { finishReason: "MAX_TOKENS" }), "sin etiquetas"],
-  ["etiquetas que no son JSON", conEtiquetas(null, { content: { parts: [{ text: "{" }] } }), "no se entiende"],
-  ["etiquetas que no son un objeto", conEtiquetas(null), "no se entiende"],
+  ["respuesta cortada", conRespuesta({ tipo: "abrigo" }, { finishReason: "MAX_TOKENS" }), "sin etiquetas"],
+  ["etiquetas que no son JSON", conRespuesta(null, { content: { parts: [{ text: "{" }] } }), "no se entiende"],
+  ["etiquetas que no son un objeto", conRespuesta(null), "no se entiende"],
   ["silencio", {}, "tardó demasiado"],
 ])("%s: la prenda termina lista, con las etiquetas a mano, y el registro dice qué pasó", async (_, respuesta, explicacion) => {
   const { recibidas, direccion } = await geminiDeMentira(respuesta);
@@ -209,7 +148,7 @@ test("sin conexión con Gemini, la prenda termina lista", async () => {
 });
 
 test("una key mal copiada no aparece en el registro", async () => {
-  const { recibidas, direccion } = await geminiDeMentira(conEtiquetas({ tipo: "abrigo" }));
+  const { recibidas, direccion } = await geminiDeMentira(conRespuesta({ tipo: "abrigo" }));
   const { registro } = await etiquetar({ key: "key-ñandú\nsegunda-línea…", direccion });
   expect(recibidas).toEqual([]);
   expect(registro()).toContain("LLM_API_KEY");
@@ -217,7 +156,7 @@ test("una key mal copiada no aparece en el registro", async () => {
 });
 
 test("reprocesar con Gemini respeta lo que fijó el dueño", async () => {
-  const { direccion } = await geminiDeMentira(conEtiquetas({ tipo: "abrigo", color: "negro" }));
+  const { direccion } = await geminiDeMentira(conRespuesta({ tipo: "abrigo", color: "negro" }));
   const { api, id } = await etiquetar({ key: KEY, direccion });
   await corregir(api, id, { color: "gris" });
 

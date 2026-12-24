@@ -14,7 +14,7 @@ npm start
 
 En la computadora, abre <http://localhost:3000>.
 
-La primera prenda tarda más: oufit descarga el modelo que recorta la ropa (224 MB) y lo guarda en `datos/modelos/`. Después ya no necesita internet, salvo para las sugerencias de la IA, si las activas.
+La primera prenda tarda más: oufit descarga el modelo que recorta la ropa (224 MB) y lo guarda en `datos/modelos/`. Después ya no necesita internet, salvo para lo que hace la IA, si la activas.
 
 Las fotos se recortan en tu computadora, gratis y sin claves. Recortar una foto usa unos 7 GB de memoria durante unos segundos. En WSL2, comprueba que haya esa memoria disponible con `free -h`.
 
@@ -38,11 +38,26 @@ La foto de catálogo aparece sin esperar a la IA; las sugerencias llegan despué
 
 Las sugerencias aparecen con borde punteado en el detalle de la prenda. Al tocar una opción, la etiqueta pasa a ser tuya y la IA ya no la cambia. Las clases dependen del tipo: al cambiarlo, la clase que ya no corresponde se quita. Al elegir una clase, su tipo también pasa a ser tuyo. Si las sugerencias no llegan, la terminal donde corre la app dice por qué. Las prendas que ya tenías no se envían solas: completa a mano las etiquetas que les falten. "Volver a procesar" también las pide, pero rehace la foto de catálogo y sustituye las sugerencias anteriores; lo que elegiste tú se conserva. Para desactivarlo, deja `LLM_API_KEY` vacía y reinicia.
 
+## Recrear una inspo (necesita la key)
+
+En la sección "Oufits", sube la foto de un conjunto que te guste. oufit te responde con las prendas de tu clóset que más se parecen, en qué se diferencian y qué te falta.
+
+**Cada vez que recreas una inspo se envían a Google:**
+
+- La inspo entera, reducida y sin los datos del celular, como el lugar donde se tomó. Si se ven caras, también se envían: mejor usa una foto sin ellas.
+- Las fotos de catálogo de las prendas que podrían servir: hasta 6 por cada pieza del conjunto, también las que ya tenías guardadas.
+
+Son como máximo dos peticiones, con la misma key, el mismo modelo y las mismas condiciones que las sugerencias de etiquetas: con el plan gratuito, Google puede usar las fotos para mejorar sus productos y puede verlas una persona. Sin key, esta sección explica que falta y lo demás funciona igual.
+
+Solo participan las prendas con foto de catálogo y tipo; el oufit dice cuántas quedaron fuera. Cuantas más etiquetas tengan, mejor sale: sin la clase, por ejemplo, un short puede ocupar el lugar de un pantalón.
+
+El oufit es temporal: se borra, con su inspo, al recrear otra o al volver a abrir la app.
+
 ## Abrirla desde el celular
 
 El celular y la computadora deben estar en el mismo wifi.
 
-oufit no tiene contraseña: mientras esté encendida, cualquiera en tu wifi puede ver, subir, cambiar y borrar prendas. Úsala solo en una red de confianza.
+oufit no tiene contraseña: mientras esté encendida, cualquiera en tu wifi puede ver, subir, cambiar y borrar prendas, ver tu inspo y recrear otras. Úsala solo en una red de confianza.
 
 ### Si usas Windows con WSL2: ajuste de red, una sola vez
 

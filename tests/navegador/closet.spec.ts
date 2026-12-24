@@ -178,7 +178,7 @@ test("una prenda de la v1 conserva su pie y dice que faltan etiquetas hasta tene
 }) => {
   await page.goto(app.url);
   await elegir(page, await foto(40, 30).toBuffer());
-  const prenda = page.getByRole("listitem").filter({ has: page.getByRole("link") });
+  const prenda = page.getByRole("listitem").filter({ has: page.getByRole("link", { name: /subida el/ }) });
   await expect(prenda).toContainText("Faltan etiquetas");
   const { prendas } = await (await page.request.get(`${app.url}/api/prendas`)).json();
   const etiquetar = async (data: object) => {
@@ -208,7 +208,7 @@ test("si no se puede guardar una etiqueta, lo dice y muestra la que sigue guarda
   await elegir(page, await foto(40, 30).toBuffer());
   await expect(page.getByText("Faltan etiquetas")).toBeVisible();
   // Al entrar por la dirección no hay clóset detrás en el historial.
-  await page.goto(app.url + (await page.getByRole("link").getAttribute("href")));
+  await page.goto(app.url + (await page.getByRole("link", { name: /subida el/ }).getAttribute("href")));
   await opcion(detalle, "Tipo", "Abrigo").check();
   await page.waitForLoadState("networkidle");
 
@@ -286,7 +286,7 @@ test("salir del detalle durante un borrado no cierra otra prenda ni oculta el fa
   app,
 }) => {
   await page.goto(app.url);
-  const prendas = page.getByRole("link");
+  const prendas = page.getByRole("link", { name: /subida el/ });
   for (const cuantas of [1, 2]) {
     await elegir(page, await foto(40, 30).toBuffer());
     await expect(prendas).toHaveCount(cuantas);

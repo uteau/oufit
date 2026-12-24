@@ -10,12 +10,15 @@ import { FiltrosActivos, HojaDeFiltros } from "./filtros";
 import {
   abrirHojaDeFiltros, filtrosPuestos, quitarFiltros, useFiltros, useHojaDeFiltros,
 } from "./filtros-activos";
+import { SeccionOufits } from "./oufits";
 import { abrirPrenda, direccionDe } from "./prenda-abierta";
+import { Secciones, useEnOufits } from "./secciones";
 import {
   BUSCANDO_SUGERENCIAS, cuantasPrendas, diaDeSubida, estaIncompleta, nombreDe, pieDe,
 } from "./textos";
 import { useCloset } from "./use-closet";
 import { hayDialogoAbierto } from "./use-dialogo";
+import { useOufits } from "./use-oufits";
 
 /** Los filtros y la prenda abierta van en la dirección, que no se conoce al compilar la página. */
 export function Closet() {
@@ -37,6 +40,9 @@ export function Closet() {
 
 function ClosetAbierto() {
   const closet = useCloset();
+  const enOufits = useEnOufits();
+  // Aquí y no en su sección: si una subida falla después de salir de ella, el aviso espera ahí.
+  const oufits = useOufits(enOufits);
   const { prendas, subiendo, error, subir, reintentar } = closet;
   const { filtros, activos } = useFiltros();
   const hojaAbierta = useHojaDeFiltros();
@@ -65,10 +71,18 @@ function ClosetAbierto() {
 
   const enfocarFiltrar = () => botonFiltrar.current?.focus();
 
+  if (enOufits)
+    return (
+      <>
+        <Cabecera conSecciones />
+        <SeccionOufits oufits={oufits} />
+      </>
+    );
+
   if (!prendas && error)
     return (
       <>
-        <Cabecera />
+        <Cabecera conSecciones />
         <main>
           <section className="mensaje">
             <h2>No pudimos abrir tu clóset</h2>
@@ -83,7 +97,7 @@ function ClosetAbierto() {
 
   return (
     <>
-      <Cabecera />
+      <Cabecera conSecciones />
 
       <main>
         {!prendas && <Abriendo />}
@@ -169,10 +183,12 @@ function ClosetAbierto() {
   );
 }
 
-function Cabecera() {
+/** Las secciones dependen de la dirección: mientras se compila la página no se pueden mostrar. */
+function Cabecera({ conSecciones }: { conSecciones?: boolean }) {
   return (
     <header className="cabecera">
       <h1>oufit</h1>
+      {conSecciones && <Secciones />}
     </header>
   );
 }

@@ -1,6 +1,8 @@
 import { join } from "node:path";
 import { crearApi, type Api } from "@/api/api";
 import { abrirCloset } from "@/closet/closet";
+import type { Estilista } from "@/closet/estilista";
+import { crearEstilistaDeGemini } from "@/closet/estilista-gemini";
 import type { Etiquetador } from "@/closet/etiquetador";
 import { crearEtiquetadorDeGemini } from "@/closet/etiquetador-gemini";
 import { crearBirefnet } from "@/closet/birefnet";
@@ -45,6 +47,27 @@ function elegirEtiquetador(): Etiquetador {
   });
 }
 
+function elegirEstilista(): Estilista {
+  // Para las pruebas de navegador: no llama a Google, y tarda para que se vea la espera.
+  if (process.env.OUFIT_ESTILISTA === "simulado")
+    return {
+      disponible: true,
+      async describir() {
+        await new Promise((r) => setTimeout(r, 1500));
+        return [
+          { tipo: "accesorio", clase: "jockey", color: "negro", estampado: "liso" },
+          { tipo: "abrigo", clase: "blazer", color: "negro", estampado: "liso" },
+        ];
+      },
+      comparar: async ({ piezas }) =>
+        piezas.map(({ candidatas }, pieza) => ({ pieza, prenda: candidatas[0]! })),
+    };
+  return crearEstilistaDeGemini({
+    key: process.env.LLM_API_KEY,
+    modelo: process.env.LLM_MODELO,
+  });
+}
+
 function abrir(): Api {
   const carpeta = process.env.OUFIT_DATOS || join(process.cwd(), "datos");
   return crearApi(
@@ -53,6 +76,7 @@ function abrir(): Api {
       duenoId: DUENO_UNICO,
       fotografo: elegirFotografo(carpeta),
       etiquetador: elegirEtiquetador(),
+      estilista: elegirEstilista(),
     }),
   );
 }

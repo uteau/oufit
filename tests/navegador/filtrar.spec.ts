@@ -35,7 +35,7 @@ test("combinar filtros, abrir una prenda, volver y quitarlos uno a uno", async (
   await agregar(page, app, { tipo: "abrigo", color: "beige", temporadas: ["otoño", "invierno"] });
   await agregar(page, app, { tipo: "vestido", color: "negro" });
   await page.goto(app.url);
-  const prendas = page.getByRole("main").getByRole("link");
+  const prendas = page.getByRole("main").getByRole("link", { name: /subida el/ });
   await expect(prendas).toHaveCount(3);
 
   await page.getByRole("button", { name: "Filtrar" }).click();
@@ -69,7 +69,7 @@ test("las clases se ofrecen al elegir su tipo y se van con él", async ({ page, 
   await agregar(page, app, { tipo: "superior", clase: "polera", estampado: "otro" });
   await agregar(page, app, { tipo: "abrigo", clase: "abrigo" });
   await page.goto(app.url);
-  const prendas = page.getByRole("main").getByRole("link");
+  const prendas = page.getByRole("main").getByRole("link", { name: /subida el/ });
   await page.getByRole("button", { name: "Filtrar" }).click();
   const hoja = page.getByRole("dialog", { name: "Filtrar" });
   const clases = hoja.getByRole("group", { name: "Clase" });
@@ -189,7 +189,7 @@ test('"atrás" con los filtros abiertos los cierra, conserva lo elegido y no sal
   await agregar(page, app, { tipo: "vestido" });
   await page.goto(app.url);
   const hoja = page.getByRole("dialog", { name: "Filtrar" });
-  const prendas = page.getByRole("main").getByRole("link");
+  const prendas = page.getByRole("main").getByRole("link", { name: /subida el/ });
   const filtrar = page.getByRole("button", { name: "Filtrar" });
 
   await filtrar.click();
@@ -246,6 +246,6 @@ test("al quitar filtros con el teclado, el foco no se pierde", async ({ page, ap
   await page.goto(`${app.url}/?tipo=calzado`);
   await page.getByRole("button", { name: "Quitar los filtros" }).focus();
   await page.keyboard.press("Enter");
-  await expect(page.getByRole("main").getByRole("link")).toHaveCount(1);
+  await expect(page.getByRole("main").getByRole("link", { name: /subida el/ })).toHaveCount(1);
   await expect(filtrar).toBeFocused();
 });

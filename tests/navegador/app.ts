@@ -28,9 +28,14 @@ async function puertoLibre(): Promise<number> {
 }
 
 /** Cada prueba enciende la app compilada, con su propio puerto y una carpeta de datos temporal. */
-export const test = base.extend<{ app: App; etiquetador: "ninguno" | "simulado" | "simulado-lento" }>({
+export const test = base.extend<{
+  app: App;
+  etiquetador: "ninguno" | "simulado" | "simulado-lento";
+  estilista: "ninguno" | "simulado";
+}>({
   etiquetador: ["ninguno", { option: true }],
-  app: async ({ etiquetador }, usar) => {
+  estilista: ["ninguno", { option: true }],
+  app: async ({ etiquetador, estilista }, usar) => {
     const carpeta = await mkdtemp(join(tmpdir(), "oufit-navegador-"));
     const puerto = await puertoLibre();
     const url = `http://localhost:${puerto}`;
@@ -44,6 +49,7 @@ export const test = base.extend<{ app: App; etiquetador: "ninguno" | "simulado" 
           OUFIT_FOTOGRAFO: "simulado",
           OUFIT_COMPILACION: ".next-pruebas",
           OUFIT_ETIQUETADOR: etiquetador,
+          OUFIT_ESTILISTA: estilista,
           // Vacía y no ausente: si faltara, Next.js cargaría la del dueño desde .env.
           LLM_API_KEY: "",
         },

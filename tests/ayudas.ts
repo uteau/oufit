@@ -4,12 +4,14 @@ import { join } from "node:path";
 import sharp from "sharp";
 import { afterEach } from "vitest";
 import { crearApi, type Api } from "@/api/api";
-import type { PrendaJson } from "@/api/contrato";
+import type { ErrorJson, OufitJson, OufitsJson, PrendaJson } from "@/api/contrato";
 import { abrirCloset, type Closet, type OpcionesCloset } from "@/closet/closet";
+import { estilistaVacio } from "@/closet/estilista";
 import { etiquetadorVacio } from "@/closet/etiquetador";
+import type { CambiosDeEtiquetas } from "@/closet/etiquetas";
 import type { Fotografo } from "@/closet/fotografo";
 
-export type { PrendaJson };
+export type { OufitJson, PrendaJson };
 
 /** Devuelve la misma foto, para las pruebas que no tratan de la foto de catálogo. */
 const fotografoSinCambios: Fotografo = { fotografiar: async (original) => original };
@@ -36,6 +38,7 @@ export async function levantarApi(
     duenoId: "dueno-de-prueba",
     fotografo: fotografoSinCambios,
     etiquetador: etiquetadorVacio,
+    estilista: estilistaVacio,
     ...opciones,
   });
   let abierto = true;
@@ -99,6 +102,45 @@ export const esperarEstado = (api: Api, id: string, estado: PrendaJson["estado"]
 /** Lista y sin nada pendiente: el Etiquetador ya respondió o falló. */
 export const esperarSugerencias = (api: Api, id: string) =>
   esperar(api, id, "etiquetada", (prenda) => prenda.estado === "lista" && !prenda.etiquetando);
+
+/** Una prenda lista, con las etiquetas que fijaría el dueño. Devuelve su identificador. */
+export async function prendaCon(api: Api, etiquetas: CambiosDeEtiquetas): Promise<string> {
+  const { id } = (await (await subir(api, await fotoJpg())).json()) as PrendaJson;
+  await esperarSugerencias(api, id);
+  if ((await corregir(api, id, etiquetas)).status !== 200) throw new Error("No se pudo etiquetar");
+  return id;
+}
+
+export function subirInspo(api: Api, foto: Uint8Array<ArrayBuffer>) {
+  const cuerpo = new FormData();
+  cuerpo.set("foto", new File([foto], "inspo.jpg", { type: "image/jpeg" }));
+  return pedir(api, "/api/oufits", { method: "POST", body: cuerpo });
+}
+
+export const verOufits = async (api: Api) =>
+  (await (await pedir(api, "/api/oufits")).json()) as OufitsJson;
+
+export async function verOufit(api: Api, id: string): Promise<OufitJson> {
+  const cuerpo = (await (await pedir(api, `/api/oufits/${id}`)).json()) as OufitJson | ErrorJson;
+  if ("id" in cuerpo) return cuerpo;
+  throw new Error(cuerpo.error);
+}
+
+/** Espera a que termine de recrearse, bien o mal. */
+export async function esperarOufit(api: Api, id: string): Promise<OufitJson> {
+  for (let i = 0; i < 200; i++) {
+    const oufit = await verOufit(api, id);
+    if (oufit.estado !== "recreando") return oufit;
+    await new Promise((r) => setTimeout(r, 5));
+  }
+  throw new Error(`El oufit ${id} no terminó de recrearse`);
+}
+
+/** Sube una inspo y espera el resultado. */
+export async function recrear(api: Api): Promise<OufitJson> {
+  const { id } = (await (await subirInspo(api, await fotoJpg())).json()) as OufitJson;
+  return esperarOufit(api, id);
+}
 
 const lienzo = (ancho: number, alto: number) =>
   sharp({ create: { width: ancho, height: alto, channels: 3, background: "#a33" } });

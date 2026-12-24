@@ -15,12 +15,12 @@ test.beforeEach(async ({ page, app }) => {
 });
 
 test("la prenda se ve lista mientras llegan las sugerencias, que aparecen sin recargar", async ({ page }) => {
-  const prenda = page.getByRole("listitem").filter({ has: page.getByRole("link") });
+  const prenda = page.getByRole("listitem").filter({ has: page.getByRole("link", { name: /subida el/ }) });
   await expect(prenda).toHaveAttribute("data-estado", "lista");
   await expect(prenda).toContainText("Buscando sugerencias…");
   await expect(prenda).not.toContainText("Faltan etiquetas");
 
-  await prenda.getByRole("link").click();
+  await prenda.getByRole("link", { name: /subida el/ }).click();
   const detalle = page.getByRole("dialog");
   await expect(detalle.getByText("Buscando sugerencias…")).toBeVisible();
   await expect(detalle.getByRole("button", { name: /^Antes/ })).toBeVisible();

@@ -1,0 +1,367 @@
+import { randomUUID } from "node:crypto";
+import { mkdirSync, rmSync } from "node:fs";
+import { readFile, rm, writeFile } from "node:fs/promises";
+import { extname, join } from "node:path";
+import type { DatabaseSync } from "node:sqlite";
+import type { Prenda } from "./closet";
+import { FalloDelEstilista, type Eleccion, type Estilista, type Vista } from "./estilista";
+import { reconocerFoto, type Foto, type FormatoDeFoto } from "./foto";
+import { leerVistas, preseleccionar, puedeOcupar } from "./parecido";
+
+export type EstadoDeOufit = "recreando" | "listo" | "error";
+
+/** Nada se parece lo suficiente, el dueño quitó la prenda del oufit o la borró del clóset. */
+export type MotivoDeHueco = "sin_parecidas" | "quitada" | "borrada";
+
+/** El lugar de una prenda en el oufit: la ocupa una prenda o es un hueco. */
+export type Pieza = { vista: Vista } & (
+  | { prenda: Prenda; hueco: null }
+  | { prenda: null; hueco: MotivoDeHueco }
+);
+
+export interface Oufit {
+  id: string;
+  creadoEn: string;
+  estado: EstadoDeOufit;
+  /** Qué falló, en español. Solo existe en el estado `error`. */
+  error: string | null;
+  /** Vacías hasta que esté `listo`. Las principales primero y los accesorios al final. */
+  piezas: Pieza[];
+  /** Cuántas prendas no participaron al recrearlo. Cada una cuenta por una sola razón. */
+  fuera: { sinFoto: number; sinTipo: number };
+}
+
+/** Falta el Estilista: no hay key. */
+export class SinEstilista extends Error {}
+
+export interface Oufits {
+  /** Si hay un Estilista para recrear. */
+  sePuedeRecrear: boolean;
+  /**
+   * Guarda la inspo y vuelve enseguida; el resto sigue en segundo plano. Sustituye al oufit sin
+   * guardar que hubiera, aunque se esté recreando.
+   * Lanza `SinEstilista`, o `FotoNoAdmitida` si los bytes no son una foto admitida.
+   */
+  recrear(bytes: Uint8Array<ArrayBuffer>): Promise<Oufit>;
+  consultar(id: string): Oufit | null;
+  /** El último que se recreó, si aún no se guarda. Desaparece al volver a abrir el clóset. */
+  sinGuardar(): Oufit | null;
+  inspo(id: string): Promise<Foto | null>;
+}
+
+interface OpcionesOufits {
+  db: DatabaseSync;
+  carpeta: string;
+  duenoId: string;
+  estilista: Estilista;
+  prendas: {
+    listar(): Prenda[];
+    consultar(id: string): Prenda | null;
+    fotoDeCatalogo(id: string): Promise<Foto | null>;
+  };
+  /** Si el clóset se cerró: la base de datos ya no se puede usar. */
+  cerrado: () => boolean;
+}
+
+interface Fila {
+  id: string;
+  creado_en: string;
+  estado: EstadoDeOufit;
+  error: string | null;
+  inspo: string;
+  sin_foto: number;
+  sin_tipo: number;
+}
+
+type FilaDePieza = Vista & { posicion: number; prenda_id: string | null; hueco: MotivoDeHueco | null };
+
+const SIN_ROPA =
+  "No reconocimos ropa en esta foto. Prueba con otra donde el conjunto se vea mejor.";
+const FALLO_SIN_EXPLICAR = "No pudimos recrear esta inspo. Prueba de nuevo.";
+
+/** La tabla `prendas` ya debe existir. */
+function crearTablas(db: DatabaseSync): void {
+  db.exec(`
+    CREATE TABLE IF NOT EXISTS oufits (
+      id TEXT PRIMARY KEY,
+      dueno_id TEXT NOT NULL,
+      creado_en TEXT NOT NULL,
+      estado TEXT NOT NULL CHECK (estado IN ('recreando', 'listo', 'error')),
+      error TEXT,
+      inspo TEXT NOT NULL,
+      guardado INTEGER NOT NULL DEFAULT 0,
+      sin_foto INTEGER NOT NULL DEFAULT 0,
+      sin_tipo INTEGER NOT NULL DEFAULT 0
+    ) STRICT;
+    CREATE INDEX IF NOT EXISTS oufits_por_dueno ON oufits (dueno_id, creado_en);
+    -- Lo que se vio en la inspo y quién ocupa su lugar. Sin prenda y sin motivo del hueco,
+    -- es que la prenda se borró del clóset.
+    CREATE TABLE IF NOT EXISTS piezas (
+      oufit_id TEXT NOT NULL REFERENCES oufits (id) ON DELETE CASCADE,
+      posicion INTEGER NOT NULL,
+      tipo TEXT NOT NULL,
+      clase TEXT,
+      color TEXT,
+      estampado TEXT,
+      prenda_id TEXT REFERENCES prendas (id) ON DELETE SET NULL,
+      hueco TEXT CHECK (hueco IN ('sin_parecidas', 'quitada')),
+      PRIMARY KEY (oufit_id, posicion),
+      CHECK (prenda_id IS NULL OR hueco IS NULL)
+    ) STRICT;
+    -- Las prendas preseleccionadas para cada pieza, de la más parecida a la menos.
+    CREATE TABLE IF NOT EXISTS candidatas (
+      oufit_id TEXT NOT NULL,
+      posicion INTEGER NOT NULL,
+      orden INTEGER NOT NULL,
+      prenda_id TEXT NOT NULL REFERENCES prendas (id) ON DELETE CASCADE,
+      PRIMARY KEY (oufit_id, posicion, orden),
+      FOREIGN KEY (oufit_id, posicion) REFERENCES piezas (oufit_id, posicion) ON DELETE CASCADE
+    ) STRICT;
+  `);
+}
+
+/** Los oufits de un dueño. Al crearlo se borran los que quedaron sin guardar. */
+export function crearOufits({
+  db, carpeta, duenoId, estilista, prendas, cerrado,
+}: OpcionesOufits): Oufits {
+  const carpetaInspos = join(carpeta, "inspos");
+  mkdirSync(carpetaInspos, { recursive: true });
+  crearTablas(db);
+
+  const buscar = (id: string) =>
+    db.prepare("SELECT * FROM oufits WHERE id = ? AND dueno_id = ?").get(id, duenoId) as
+      | Fila
+      | undefined;
+  const filasSinGuardar = () =>
+    db
+      .prepare("SELECT * FROM oufits WHERE dueno_id = ? AND guardado = 0 ORDER BY creado_en DESC")
+      .all(duenoId) as unknown as Fila[];
+  const borrarFila = (id: string) =>
+    db.prepare("DELETE FROM oufits WHERE id = ? AND dueno_id = ?").run(id, duenoId);
+
+  // Primero el archivo, aquí y al sustituirlo: si algo falla, el oufit sigue ahí y se vuelve a
+  // intentar. Nunca queda una inspo que nadie recuerde.
+  for (const { id, inspo } of filasSinGuardar())
+    try {
+      rmSync(join(carpetaInspos, inspo), { force: true });
+      borrarFila(id);
+    } catch (causa) {
+      console.error(`No se pudo borrar el oufit sin guardar ${id}`, causa);
+    }
+
+  function enTransaccion(cambiar: () => void): void {
+    db.exec("BEGIN IMMEDIATE");
+    try {
+      cambiar();
+      db.exec("COMMIT");
+    } catch (causa) {
+      db.exec("ROLLBACK");
+      throw causa;
+    }
+  }
+
+  const leerInspo = async ({ inspo }: Fila): Promise<Foto> => ({
+    bytes: new Uint8Array(await readFile(join(carpetaInspos, inspo))),
+    formato: extname(inspo).slice(1) as FormatoDeFoto,
+  });
+
+  function leerPiezas(id: string): Pieza[] {
+    const filas = db
+      .prepare("SELECT * FROM piezas WHERE oufit_id = ? ORDER BY posicion")
+      .all(id) as unknown as FilaDePieza[];
+    return filas.map(({ tipo, clase, color, estampado, prenda_id, hueco }) => {
+      const vista = { tipo, clase, color, estampado };
+      const prenda = prenda_id && prendas.consultar(prenda_id);
+      return prenda
+        ? { vista, prenda, hueco: null }
+        : { vista, prenda: null, hueco: hueco ?? "borrada" };
+    });
+  }
+
+  const aOufit = (fila: Fila): Oufit => ({
+    id: fila.id,
+    creadoEn: fila.creado_en,
+    estado: fila.estado,
+    error: fila.error,
+    piezas: fila.estado === "listo" ? leerPiezas(fila.id) : [],
+    fuera: { sinFoto: fila.sin_foto, sinTipo: fila.sin_tipo },
+  });
+
+  /** Si aún tiene sentido seguir: mientras se esperaba, pudo empezar otra recreación. */
+  const sigue = (id: string) => !cerrado() && buscar(id)?.estado === "recreando";
+
+  /** Guarda lo que se vio y las prendas que podrían ocupar cada lugar. Aún son todo huecos. */
+  function guardarPiezas(id: string, vistas: Vista[]) {
+    const todas = prendas.listar();
+    const conFoto = todas.filter(({ versiones }) => versiones.catalogo !== null);
+    const participan = conFoto.filter(({ etiquetas }) => etiquetas.tipo !== null);
+    const piezas = vistas.map((vista, posicion) => ({
+      posicion,
+      vista,
+      candidatas: preseleccionar(vista, participan).map((prenda) => prenda.id),
+    }));
+    const ponerPieza = db.prepare(
+      "INSERT INTO piezas (oufit_id, posicion, tipo, clase, color, estampado, hueco) VALUES (?, ?, ?, ?, ?, ?, 'sin_parecidas')",
+    );
+    const ponerCandidata = db.prepare(
+      "INSERT INTO candidatas (oufit_id, posicion, orden, prenda_id) VALUES (?, ?, ?, ?)",
+    );
+    enTransaccion(() => {
+      db.prepare("UPDATE oufits SET sin_foto = ?, sin_tipo = ? WHERE id = ?").run(
+        todas.length - conFoto.length,
+        conFoto.length - participan.length,
+        id,
+      );
+      for (const { posicion, vista, candidatas } of piezas) {
+        ponerPieza.run(id, posicion, vista.tipo, vista.clase, vista.color, vista.estampado);
+        for (const [orden, prenda] of candidatas.entries())
+          ponerCandidata.run(id, posicion, orden, prenda);
+      }
+    });
+    return piezas;
+  }
+
+  /** Las fotos de esas prendas. Falta la de una prenda que se borró o cambió mientras tanto. */
+  async function leerFotos(ids: Set<string>): Promise<Map<string, Foto>> {
+    const fotos = new Map<string, Foto>();
+    for (const id of ids) {
+      if (cerrado()) break;
+      try {
+        const foto = await prendas.fotoDeCatalogo(id);
+        if (foto) fotos.set(id, foto);
+      } catch (causa) {
+        console.error(`No se pudo leer la foto de la prenda ${id} para recrear una inspo`, causa);
+      }
+    }
+    return fotos;
+  }
+
+  /** Pone cada prenda elegida en su lugar. Lo que no se ofreció, o ya está en otro, no vale. */
+  function armar(id: string, piezas: OfrecidaAPieza[], elecciones: Eleccion[]): void {
+    const ocupadas = new Set<string>();
+    const ocupar = db.prepare(
+      "UPDATE piezas SET prenda_id = ?, hueco = NULL WHERE oufit_id = ? AND posicion = ?",
+    );
+    enTransaccion(() => {
+      for (const [i, { posicion, vista, candidatas }] of piezas.entries()) {
+        const elegida = elecciones.find(({ pieza }) => pieza === i)?.prenda;
+        if (!elegida || !candidatas.includes(elegida) || ocupadas.has(elegida)) continue;
+        // El dueño pudo borrarla o corregirla mientras se comparaba.
+        const prenda = prendas.consultar(elegida);
+        if (prenda && !puedeOcupar(vista, prenda.etiquetas)) continue;
+        ocupadas.add(elegida);
+        ocupar.run(prenda && elegida, id, posicion);
+      }
+      terminar(id, "listo");
+    });
+  }
+
+  const terminar = (id: string, estado: EstadoDeOufit, error: string | null = null) =>
+    db.prepare("UPDATE oufits SET estado = ?, error = ? WHERE id = ?").run(estado, error, id);
+
+  async function trabajar(id: string): Promise<void> {
+    try {
+      const inspo = await leerInspo(buscar(id)!);
+      if (!sigue(id)) return;
+      const descritas = await explicando("No pudimos leer tu inspo.", estilista.describir(inspo));
+      if (!sigue(id)) return;
+      const vistas = leerVistas(descritas);
+      if (vistas.length === 0) throw new FalloDelEstilista(SIN_ROPA);
+
+      const piezas = guardarPiezas(id, vistas);
+      const fotos = await leerFotos(new Set(piezas.flatMap(({ candidatas }) => candidatas)));
+      if (!sigue(id)) return;
+      const ofrecidas = piezas
+        .map((pieza) => ({ ...pieza, candidatas: pieza.candidatas.filter((una) => fotos.has(una)) }))
+        .filter(({ candidatas }) => candidatas.length > 0);
+      const elecciones =
+        ofrecidas.length === 0
+          ? []
+          : await explicando(
+              "Leímos tu inspo, pero no pudimos compararla con tus prendas.",
+              estilista.comparar({ inspo, piezas: ofrecidas, fotos }),
+            );
+      if (sigue(id)) armar(id, ofrecidas, elecciones);
+    } catch (causa) {
+      if (!sigue(id)) return;
+      console.error(`No se pudo recrear el oufit ${id}`, causa);
+      terminar(id, "error", causa instanceof FalloDelEstilista ? causa.message : FALLO_SIN_EXPLICAR);
+    }
+  }
+
+  // Las inspos se guardan de una en una: así ninguna sustituye a otra a medio escribir.
+  let guardando: Promise<unknown> = Promise.resolve();
+
+  async function crear({ bytes, formato }: Foto): Promise<Oufit> {
+    for (const { id, inspo } of filasSinGuardar()) {
+      await rm(join(carpetaInspos, inspo), { force: true });
+      borrarFila(id);
+    }
+    const id = randomUUID();
+    const inspo = `${id}.${formato}`;
+    // La fila va antes que el archivo: si la app se cierra aquí, al abrirla se borran los dos.
+    db.prepare(
+      "INSERT INTO oufits (id, dueno_id, creado_en, estado, inspo) VALUES (?, ?, ?, 'recreando', ?)",
+    ).run(id, duenoId, new Date().toISOString(), inspo);
+    try {
+      await writeFile(join(carpetaInspos, inspo), bytes);
+    } catch (causa) {
+      await rm(join(carpetaInspos, inspo), { force: true });
+      borrarFila(id);
+      throw causa;
+    }
+    const creado = aOufit(buscar(id)!);
+    trabajar(id).catch((causa) => console.error(`No se pudo guardar el oufit ${id}`, causa));
+    return creado;
+  }
+
+  return {
+    sePuedeRecrear: estilista.disponible,
+
+    async recrear(bytes) {
+      if (!estilista.disponible) throw new SinEstilista();
+      const inspo = await reconocerFoto(bytes);
+      const creado = guardando.then(() => crear(inspo));
+      guardando = creado.catch(() => {});
+      return creado;
+    },
+
+    consultar(id) {
+      const fila = buscar(id);
+      return fila ? aOufit(fila) : null;
+    },
+
+    sinGuardar() {
+      const [fila] = filasSinGuardar();
+      return fila ? aOufit(fila) : null;
+    },
+
+    async inspo(id) {
+      const fila = buscar(id);
+      if (!fila) return null;
+      try {
+        return await leerInspo(fila);
+      } catch (causa) {
+        // Pudo borrarse justo antes de leerla.
+        if (buscar(id)) throw causa;
+        return null;
+      }
+    },
+  };
+}
+
+interface OfrecidaAPieza {
+  posicion: number;
+  vista: Vista;
+  candidatas: string[];
+}
+
+/** Antepone a la explicación del Estilista en qué paso falló. */
+async function explicando<T>(paso: string, trabajo: Promise<T>): Promise<T> {
+  try {
+    return await trabajo;
+  } catch (causa) {
+    if (!(causa instanceof FalloDelEstilista)) throw causa;
+    throw new FalloDelEstilista(`${paso} ${causa.message}`, { cause: causa });
+  }
+}

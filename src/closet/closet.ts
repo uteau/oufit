@@ -3,6 +3,7 @@ import { mkdirSync } from "node:fs";
 import { mkdir, readdir, readFile, rm, writeFile } from "node:fs/promises";
 import { basename, extname, join, parse } from "node:path";
 import { DatabaseSync } from "node:sqlite";
+import type { Estilista } from "./estilista";
 import type { Etiquetador } from "./etiquetador";
 import { comprobarClase, soloAdmitidas, type CambiosDeEtiquetas, type Etiquetas } from "./etiquetas";
 import {
@@ -11,6 +12,7 @@ import {
 import { coincide, type Filtros } from "./filtros";
 import { reconocerFoto, type Foto, type FormatoDeFoto } from "./foto";
 import { FalloDelFotografo, type Fotografo } from "./fotografo";
+import { crearOufits, type Oufits } from "./oufits";
 
 export type Estado = "procesando" | "lista" | "error";
 export type CualFoto = "original" | "catalogo";
@@ -37,9 +39,10 @@ export interface OpcionesCloset {
   duenoId: string;
   fotografo: Fotografo;
   etiquetador: Etiquetador;
+  estilista: Estilista;
 }
 
-/** Única vía de acceso a las prendas de un dueño y a sus fotos. */
+/** Única vía de acceso a las prendas y los oufits de un dueño, y a sus fotos. */
 export interface Closet {
   /**
    * Guarda la prenda y vuelve enseguida; el procesamiento sigue en segundo plano.
@@ -69,6 +72,7 @@ export interface Closet {
   borrar(id: string): Promise<boolean>;
   /** No espera al procesamiento en curso: se retoma en la próxima apertura. */
   cerrar(): void;
+  oufits: Oufits;
 }
 
 interface Fila {
@@ -114,7 +118,9 @@ const aPrenda = (fila: Fila): Prenda => ({
   etiquetas: leerEtiquetas(fila.etiquetas),
 });
 
-export function abrirCloset({ carpeta, duenoId, fotografo, etiquetador }: OpcionesCloset): Closet {
+export function abrirCloset({
+  carpeta, duenoId, fotografo, etiquetador, estilista,
+}: OpcionesCloset): Closet {
   const carpetaFotos = join(carpeta, "fotos");
   mkdirSync(carpetaFotos, { recursive: true });
   const db = new DatabaseSync(join(carpeta, "oufit.db"), { timeout: 5000 });
@@ -305,7 +311,7 @@ export function abrirCloset({ carpeta, duenoId, fotografo, etiquetador }: Opcion
     return true;
   }
 
-  return {
+  const prendas: Omit<Closet, "oufits"> = {
     async agregar(bytes) {
       const original = await reconocerFoto(bytes);
       const id = randomUUID();
@@ -400,4 +406,15 @@ export function abrirCloset({ carpeta, duenoId, fotografo, etiquetador }: Opcion
       db.close();
     },
   };
+
+  const oufits = crearOufits({
+    db, carpeta, duenoId, estilista,
+    prendas: {
+      listar: () => prendas.listar(),
+      consultar: (id) => prendas.consultar(id),
+      fotoDeCatalogo: (id) => prendas.foto(id, "catalogo"),
+    },
+    cerrado: () => cerrado,
+  });
+  return { ...prendas, oufits };
 }

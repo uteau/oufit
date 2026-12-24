@@ -1,5 +1,7 @@
 import type { Estado } from "@/closet/closet";
+import type { Vista } from "@/closet/estilista";
 import type { Etiquetas } from "@/closet/etiquetas";
+import type { EstadoDeOufit, MotivoDeHueco } from "@/closet/oufits";
 
 /** Lo que la API entrega a la interfaz. Del servidor solo toma tipos. */
 export interface PrendaJson {
@@ -18,6 +20,37 @@ export interface PrendaJson {
 
 export interface ListaJson {
   prendas: PrendaJson[];
+}
+
+/** Una de las dos, `prenda` o `hueco`, siempre es null. */
+export interface PiezaJson {
+  /** Lo que se vio en la inspo. */
+  vista: Vista;
+  prenda: PrendaJson | null;
+  /** En qué se aparta la prenda de la inspo, para mostrar tal cual. Null si en nada. */
+  diferencia: string | null;
+  /** `texto` se muestra tal cual: dice qué falta o qué pasó. */
+  hueco: { motivo: MotivoDeHueco; texto: string } | null;
+}
+
+export interface OufitJson {
+  id: string;
+  creadoEn: string;
+  estado: EstadoDeOufit;
+  /** Mensaje para mostrar tal cual si el estado es `error`; si no, null. */
+  error: string | null;
+  inspo: string;
+  /** Vacías hasta que esté `listo`. En el orden en que se muestran. */
+  piezas: PiezaJson[];
+  /** Cuántas prendas no participaron, y por qué. */
+  fuera: { sinFoto: number; sinTipo: number };
+}
+
+export interface OufitsJson {
+  /** Si no, falta la key: solo se puede ver lo que haya. */
+  sePuedeRecrear: boolean;
+  /** El último oufit recreado que aún no se guarda. */
+  sinGuardar: OufitJson | null;
 }
 
 export interface ErrorJson {
