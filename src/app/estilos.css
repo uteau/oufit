@@ -58,7 +58,7 @@ main { flex: 1; padding: 0 var(--margen) 24px; }
 }
 
 .prenda { position: relative; aspect-ratio: 3 / 4; background: var(--fondo-foto); }
-.prenda img { display: block; width: 100%; height: 100%; object-fit: cover; }
+.prenda img { display: block; width: 100%; height: 100%; object-fit: contain; }
 .prenda[data-estado="procesando"] img { opacity: 0.5; }
 .estado {
   position: absolute;

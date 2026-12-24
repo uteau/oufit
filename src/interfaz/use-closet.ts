@@ -7,7 +7,20 @@ import {
 
 const SIN_CONEXION =
   "No pudimos conectar con oufit. Revisa que la computadora esté encendida y en el mismo wifi.";
+const FALLO_DEL_SERVIDOR = "Algo falló en oufit. Inténtalo de nuevo.";
 const CADA_CUANTO_CONSULTAR = 1000;
+
+/** La API respondió con un error; su mensaje se puede mostrar tal cual. */
+class ErrorDeApi extends Error {}
+
+async function pedirApi<T>(ruta: string, init?: RequestInit): Promise<T> {
+  const respuesta = await fetch(ruta, init);
+  if (respuesta.ok) return (await respuesta.json()) as T;
+  const cuerpo = (await respuesta.json().catch(() => null)) as ErrorJson | null;
+  throw new ErrorDeApi(cuerpo?.error ?? FALLO_DEL_SERVIDOR);
+}
+
+const mensajeDe = (causa: unknown) => (causa instanceof ErrorDeApi ? causa.message : SIN_CONEXION);
 
 /** Las prendas del clóset, al día mientras alguna se procesa. */
 export function useCloset() {
@@ -19,15 +32,13 @@ export function useCloset() {
 
   const cargar = useCallback(async () => {
     const versionPedida = ++version.current;
-    const respuesta = await fetch("/api/prendas", { cache: "no-store" });
-    if (!respuesta.ok) throw new Error(`La API respondió ${respuesta.status}`);
-    const lista = (await respuesta.json()) as ListaJson;
+    const lista = await pedirApi<ListaJson>("/api/prendas", { cache: "no-store" });
     if (versionPedida === version.current) setPrendas(lista.prendas);
   }, []);
 
   const reintentar = useCallback(() => {
     setError(null);
-    cargar().catch(() => setError(SIN_CONEXION));
+    cargar().catch((causa) => setError(mensajeDe(causa)));
   }, [cargar]);
 
   useEffect(reintentar, [reintentar]);
@@ -59,13 +70,11 @@ export function useCloset() {
     try {
       const cuerpo = new FormData();
       cuerpo.set("foto", foto);
-      const respuesta = await fetch("/api/prendas", { method: "POST", body: cuerpo });
-      if (!respuesta.ok) return setError(((await respuesta.json()) as ErrorJson).error);
-      const nueva = (await respuesta.json()) as PrendaJson;
+      const nueva = await pedirApi<PrendaJson>("/api/prendas", { method: "POST", body: cuerpo });
       version.current++;
       setPrendas((actuales) => [nueva, ...(actuales ?? []).filter((p) => p.id !== nueva.id)]);
-    } catch {
-      setError(SIN_CONEXION);
+    } catch (causa) {
+      setError(mensajeDe(causa));
     } finally {
       setSubiendo(false);
     }
