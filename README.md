@@ -83,7 +83,7 @@ La base de datos y las fotos se guardan en `datos/`, fuera del control de versio
 ```bash
 npm run dev        # con recarga automática, en http://localhost:3000
 npm test           # pruebas por la API HTTP
-npm run check      # linter, tipos y pruebas; también se ejecuta en cada commit
+npm run check      # linter, tipos, pruebas de la API y del navegador; también se ejecuta en cada commit
 
 # Pruebas en un navegador con pantalla de celular; no tocan tus datos
 npx playwright install chromium-headless-shell   # una vez, y al actualizar Playwright

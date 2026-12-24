@@ -1,3 +1,13 @@
+## Antes de cambiar código
+
+Lee `docs/agents/implementacion.md`: protege los datos reales del dueño y su app encendida.
+
+## Revisar
+
+- Punto de partida, si el dueño no da otro: la etiqueta de git `revisado`.
+- Estándares: `CODING_STANDARDS.md`.
+- Cuando los hallazgos estén corregidos y en un commit, mueve la etiqueta: `git tag -f revisado`.
+
 ## Agent skills
 
 ### Issue tracker

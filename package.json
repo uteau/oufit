@@ -13,7 +13,7 @@
     "typecheck": "next typegen && tsc --noEmit",
     "test": "vitest run",
     "lint": "oxlint --type-aware --deny-warnings",
-    "check": "npm run lint && npm run typecheck && npm test",
+    "check": "npm run lint && npm run typecheck && { npm run test:navegador & npm test; api=$?; wait $! && [ $api -eq 0 ]; }",
     "test:navegador": "OUFIT_COMPILACION=.next-pruebas next build && playwright test",
     "prepare": "husky"
   },
