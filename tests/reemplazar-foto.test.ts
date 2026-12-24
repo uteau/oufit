@@ -64,7 +64,7 @@ test("un archivo no admitido no cambia la prenda ni sus fotos", async () => {
   const { api, carpeta } = await levantarApi();
   const foto = await fotoJpg();
   const { id } = await (await subir(api, foto)).json();
-  const lista = await esperarEstado(api, id, "lista");
+  const lista = await esperarSugerencias(api, id);
 
   expect((await reemplazar(api, id, await fotoGif())).status).toBe(415);
   const pesada = await reemplazar(api, id, new Uint8Array(20 * 1024 * 1024 + 1));
@@ -81,7 +81,7 @@ test("si la foto nueva no se puede guardar, la prenda queda como estaba", async 
   const { api, carpeta } = await levantarApi();
   const foto = await fotoJpg();
   const { id } = await (await subir(api, foto)).json();
-  const lista = await esperarEstado(api, id, "lista");
+  const lista = await esperarSugerencias(api, id);
   const suCarpeta = join(carpeta, "fotos", id);
   await chmod(suCarpeta, 0o500);
 
@@ -135,7 +135,7 @@ test("no se reemplaza la foto de una prenda que no existe o es de otro dueño", 
   const carpeta = await carpetaTemporal();
   const ana = await levantarApi({ carpeta, duenoId: "ana" });
   const { id } = await (await subir(ana.api, await fotoJpg())).json();
-  const lista = await esperarEstado(ana.api, id, "lista");
+  const lista = await esperarSugerencias(ana.api, id);
   const { api } = await levantarApi({ carpeta, duenoId: "luz" });
 
   for (const cual of [id, "ninguna"]) {

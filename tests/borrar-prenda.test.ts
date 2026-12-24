@@ -2,7 +2,7 @@ import { chmod, readdir } from "node:fs/promises";
 import { join } from "node:path";
 import { expect, test } from "vitest";
 import {
-  borrar, carpetaTemporal, corregir, esperarEstado, fotoJpg, levantarApi, listar, pedir, subir,
+  borrar, carpetaTemporal, corregir, esperarEstado, esperarSugerencias, fotoJpg, levantarApi, listar, pedir, subir,
 } from "./ayudas";
 
 const archivosDeFotos = (carpeta: string) => readdir(join(carpeta, "fotos"), { recursive: true });
@@ -76,7 +76,7 @@ test("no se borra ni se corrige una prenda de otro dueño", async () => {
   const carpeta = await carpetaTemporal();
   const ana = await levantarApi({ carpeta, duenoId: "ana" });
   const { id } = await (await subir(ana.api, await fotoJpg())).json();
-  const lista = await esperarEstado(ana.api, id, "lista");
+  const lista = await esperarSugerencias(ana.api, id);
   const { api } = await levantarApi({ carpeta, duenoId: "luz" });
 
   for (const respuesta of [await borrar(api, id), await corregir(api, id, { tipo: "abrigo" })]) {

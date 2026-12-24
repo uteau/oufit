@@ -1,7 +1,7 @@
 import sharp from "sharp";
 import { expect, test } from "vitest";
 import {
-  carpetaTemporal, descargar, esperarEstado, fotoJpg, levantarApi, pedir, reemplazar, subir,
+  carpetaTemporal, descargar, esperarEstado, esperarSugerencias, fotoJpg, levantarApi, pedir, reemplazar, subir,
 } from "./ayudas";
 
 /** Una foto con el detalle de una de verdad, tomada con el celular en vertical. */
@@ -46,7 +46,7 @@ test("una foto pequeña no se agranda en su miniatura", async () => {
 test("al reemplazar la foto, la miniatura también cambia de dirección", async () => {
   const { api } = await levantarApi();
   const { id } = await (await subir(api, await fotoJpg())).json();
-  const antes = await esperarEstado(api, id, "lista");
+  const antes = await esperarSugerencias(api, id);
 
   const despues = await (await reemplazar(api, id, await fotoDeCelular())).json();
 

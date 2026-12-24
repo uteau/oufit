@@ -76,7 +76,7 @@ test("si reprocesar falla, la foto de catálogo anterior sigue ahí", async () =
   });
   const foto = await fotoJpg();
   const { id } = await (await subir(api, foto)).json();
-  const antes = await esperarEstado(api, id, "lista");
+  const antes = await esperarSugerencias(api, id);
   falla = true;
 
   await reprocesar(api, id);
@@ -156,7 +156,7 @@ test("no se reprocesa una prenda que no existe o es de otro dueño", async () =>
   const carpeta = await carpetaTemporal();
   const ana = await levantarApi({ carpeta, duenoId: "ana" });
   const { id } = await (await subir(ana.api, await fotoJpg())).json();
-  const lista = await esperarEstado(ana.api, id, "lista");
+  const lista = await esperarSugerencias(ana.api, id);
   const { api } = await levantarApi({ carpeta, duenoId: "luz" });
 
   for (const cual of [id, "ninguna"]) {
