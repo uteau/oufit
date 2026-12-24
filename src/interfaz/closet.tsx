@@ -1,23 +1,55 @@
 "use client";
 
-import { Suspense, type ChangeEvent, type MouseEvent } from "react";
+import { useSearchParams } from "next/navigation";
+import { Suspense, useState, type ChangeEvent, type MouseEvent } from "react";
 import type { PrendaJson } from "@/api/contrato";
+import { coincide } from "@/closet/filtros";
 import { DetalleAbierto } from "./detalle";
+import { FiltrosActivos, HojaDeFiltros } from "./filtros";
+import { quitarFiltros, useFiltros } from "./filtros-activos";
 import { abrirPrenda, direccionDe } from "./prenda-abierta";
-import { diaDeSubida, estaIncompleta, nombreDe } from "./textos";
+import { cuantasPrendas, diaDeSubida, estaIncompleta, nombreDe } from "./textos";
 import { fotoDe, useCloset } from "./use-closet";
 
+/** Los filtros y la prenda abierta van en la dirección, que no se conoce al compilar la página. */
 export function Closet() {
+  return (
+    <Suspense
+      fallback={
+        <header className="cabecera">
+          <h1>oufit</h1>
+        </header>
+      }
+    >
+      <ClosetAbierto />
+    </Suspense>
+  );
+}
+
+function ClosetAbierto() {
   const closet = useCloset();
   const { prendas, subiendo, error, subir, reintentar } = closet;
+  const { filtros, activos } = useFiltros();
+  const [filtrando, setFiltrando] = useState(false);
   const vacio = prendas?.length === 0;
+  const visibles = prendas?.filter((p) => coincide(p.etiquetas, filtros)) ?? [];
+  const hayActivos = activos.length > 0;
+
+  function agregar(foto: File) {
+    // La prenda nueva llega sin etiquetas: cualquier filtro la ocultaría.
+    if (hayActivos) quitarFiltros();
+    void subir(foto);
+  }
 
   return (
     <>
       <header className="cabecera">
         <h1>oufit</h1>
         {prendas && !vacio && (
-          <p>{prendas.length === 1 ? "1 prenda" : `${prendas.length} prendas`}</p>
+          <p role="status">
+            {hayActivos && `${visibles.length} de `}
+            {cuantasPrendas(prendas.length)}
+          </p>
         )}
       </header>
 
@@ -41,11 +73,21 @@ export function Closet() {
               <summary>Cómo fotografiar una prenda</summary>
               <Guia />
             </details>
-            <ul className="cuadricula">
-              {prendas.map((prenda) => (
-                <Prenda key={prenda.id} prenda={prenda} />
-              ))}
-            </ul>
+            {visibles.length > 0 ? (
+              <ul className="cuadricula">
+                {visibles.map((prenda) => (
+                  <Prenda key={prenda.id} prenda={prenda} />
+                ))}
+              </ul>
+            ) : (
+              <section className="vacio">
+                <h2>Ninguna prenda coincide</h2>
+                <p>Tu ropa sigue aquí: quita algún filtro para volver a verla.</p>
+                <button type="button" className="boton" onClick={quitarFiltros}>
+                  Quitar los filtros
+                </button>
+              </section>
+            )}
           </>
         )}
       </main>
@@ -57,16 +99,27 @@ export function Closet() {
         <p role="status" className="subiendo">
           {subiendo && "Subiendo tu foto…"}
         </p>
+        {prendas && !vacio && <FiltrosActivos activos={activos} />}
         <div className="acciones">
-          <BotonDeFoto texto="Tomar foto" camara principal alElegir={subir} inactivo={subiendo} />
-          <BotonDeFoto texto="Elegir de la galería" alElegir={subir} inactivo={subiendo} />
+          {prendas && !vacio && (
+            <button type="button" className="boton" onClick={() => setFiltrando(true)}>
+              Filtrar
+            </button>
+          )}
+          <BotonDeFoto texto="Tomar foto" camara principal alElegir={agregar} inactivo={subiendo} />
+          <BotonDeFoto texto="Elegir de la galería" alElegir={agregar} inactivo={subiendo} />
         </div>
       </footer>
 
-      {/* Lee la dirección, que no se conoce al compilar la página: por eso va en su Suspense. */}
-      <Suspense>
-        <DetalleAbierto closet={closet} />
-      </Suspense>
+      {filtrando && (
+        <HojaDeFiltros
+          filtros={filtros}
+          hayActivos={hayActivos}
+          coincidencias={visibles.length}
+          alCerrar={() => setFiltrando(false)}
+        />
+      )}
+      <DetalleAbierto closet={closet} />
     </>
   );
 }
@@ -82,6 +135,7 @@ function Guia() {
 }
 
 function Prenda({ prenda }: { prenda: PrendaJson }) {
+  const parametros = useSearchParams();
   const estado = prenda.estado === "procesando" ? "Procesando…" : prenda.error;
 
   function abrir(evento: MouseEvent) {
@@ -93,7 +147,7 @@ function Prenda({ prenda }: { prenda: PrendaJson }) {
 
   return (
     <li className="prenda" data-estado={prenda.estado}>
-      <a href={direccionDe(prenda.id)} onClick={abrir}>
+      <a href={direccionDe(prenda.id, parametros)} onClick={abrir}>
         <img
           src={fotoDe(prenda)}
           alt={`${nombreDe(prenda)}, subida el ${diaDeSubida(prenda)}`}

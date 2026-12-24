@@ -1,5 +1,6 @@
 import type { Closet, CualFoto, Prenda } from "@/closet/closet";
 import { EtiquetaNoAdmitida, leerCambios } from "@/closet/etiquetas";
+import { leerFiltros } from "@/closet/filtros";
 import { FotoNoAdmitida, TIPOS_DE_FOTO } from "@/closet/foto";
 import { MENSAJE_PESO, PESO_MAXIMO, type ErrorJson, type ListaJson, type PrendaJson } from "./contrato";
 
@@ -70,8 +71,14 @@ export function crearApi(closet: Closet): Api {
     }
   }
 
-  function listar() {
-    return Response.json({ prendas: closet.listar().map(aJson) } satisfies ListaJson);
+  function listar(peticion: Request) {
+    try {
+      const filtros = leerFiltros(new URL(peticion.url).searchParams);
+      return Response.json({ prendas: closet.listar(filtros).map(aJson) } satisfies ListaJson);
+    } catch (causa) {
+      if (!(causa instanceof EtiquetaNoAdmitida)) throw causa;
+      return error(400, causa.message);
+    }
   }
 
   function consultar(id: string) {
@@ -115,7 +122,7 @@ export function crearApi(closet: Closet): Api {
 
     if (api === "api" && recurso === "prendas" && resto.length === 0) {
       if (!id && metodo === "POST") return subir(peticion);
-      if (!id && metodo === "GET") return listar();
+      if (!id && metodo === "GET") return listar(peticion);
       if (id && !parte && metodo === "GET") return consultar(id);
       if (id && !parte && metodo === "DELETE") return borrar(id);
       if (id && parte === "fotos" && metodo === "GET" && (cual === "original" || cual === "catalogo"))

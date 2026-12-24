@@ -4,14 +4,19 @@ import { useSearchParams } from "next/navigation";
 
 // La prenda abierta vive en la dirección: así el botón "atrás" del celular cierra el detalle.
 const PARAMETRO = "prenda";
-export const direccionDe = (id: string) => `?${new URLSearchParams({ [PARAMETRO]: id })}`;
+
+/** La dirección del detalle de una prenda. Conserva los demás parámetros de la actual. */
+export function direccionDe(id: string, actual: string | URLSearchParams): string {
+  const parametros = new URLSearchParams(actual);
+  parametros.set(PARAMETRO, id);
+  return `?${parametros}`;
+}
 
 export function abrirPrenda(id: string): void {
-  const parametros = new URLSearchParams(window.location.search);
-  parametros.set(PARAMETRO, id);
+  const direccion = direccionDe(id, window.location.search);
   // La marca dice que el clóset está justo detrás en el historial. El objeto debe ser nuevo cada
   // vez: Next.js lo modifica, y si lo recibe de nuevo no se entera del cambio de dirección.
-  window.history.pushState({ desdeElCloset: true }, "", `?${parametros}`);
+  window.history.pushState({ desdeElCloset: true }, "", direccion);
 }
 
 export function cerrarPrenda(): void {

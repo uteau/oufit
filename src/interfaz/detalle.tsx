@@ -2,9 +2,9 @@
 
 import { useLayoutEffect, useRef, useState, type SyntheticEvent } from "react";
 import type { PrendaJson } from "@/api/contrato";
-import { admiteVarios, VALORES, type Campo, type ValorDe } from "@/closet/etiquetas";
+import { Opciones } from "./opciones";
 import { cerrarPrenda, estaAbierta, usePrendaAbierta } from "./prenda-abierta";
-import { conMayuscula, diaDeSubida, nombreDe } from "./textos";
+import { diaDeSubida, nombreDe } from "./textos";
 import { fotoDe, type Correccion, type UsoDelCloset } from "./use-closet";
 
 /** El detalle de la prenda que indica la dirección, si existe. */
@@ -134,21 +134,6 @@ function AccionesDelDetalle({ id, alBorrar }: { id: string } & Pick<PropsDetalle
   );
 }
 
-const MUESTRAS: Record<ValorDe<"color">, string> = {
-  negro: "#1b1b1b",
-  blanco: "#ffffff",
-  gris: "#8f8f8f",
-  beige: "#dcc9a6",
-  marrón: "#6f4426",
-  rojo: "#c4261d",
-  rosa: "#ee9fb7",
-  naranja: "#ea7a1f",
-  amarillo: "#f1cc35",
-  verde: "#3b7d45",
-  azul: "#2c56a3",
-  morado: "#71418f",
-};
-
 function Etiquetas({ prenda, alCorregir }: Pick<PropsDetalle, "prenda" | "alCorregir">) {
   const { tipo, color, estilo, temporadas } = prenda.etiquetas;
   const elegidas = temporadas?.valor ?? [];
@@ -176,6 +161,7 @@ function Etiquetas({ prenda, alCorregir }: Pick<PropsDetalle, "prenda" | "alCorr
         campo="temporadas"
         titulo="Temporada"
         nota="una o varias"
+        varios
         elegidos={elegidas}
         alElegir={(valor) => {
           const quitar = elegidas.includes(valor);
@@ -186,42 +172,5 @@ function Etiquetas({ prenda, alCorregir }: Pick<PropsDetalle, "prenda" | "alCorr
         }}
       />
     </div>
-  );
-}
-
-interface PropsOpciones<C extends Campo> {
-  campo: C;
-  titulo: string;
-  nota?: string;
-  elegidos: readonly ValorDe<C>[];
-  alElegir: (valor: ValorDe<C>) => void;
-}
-
-function Opciones<C extends Campo>({ campo, titulo, nota, elegidos, alElegir }: PropsOpciones<C>) {
-  const valores: readonly ValorDe<C>[] = VALORES[campo];
-  return (
-    <fieldset className="opciones">
-      <legend>
-        {titulo}
-        {nota && <span className="nota"> ({nota})</span>}
-      </legend>
-      {valores.map((valor) => (
-        <label key={valor} className="opcion">
-          <input
-            type={admiteVarios(campo) ? "checkbox" : "radio"}
-            name={campo}
-            checked={elegidos.includes(valor)}
-            onChange={() => alElegir(valor)}
-          />
-          {campo === "color" && (
-            <span
-              className="muestra"
-              style={{ background: MUESTRAS[valor as keyof typeof MUESTRAS] }}
-            />
-          )}
-          {conMayuscula(valor)}
-        </label>
-      ))}
-    </fieldset>
   );
 }

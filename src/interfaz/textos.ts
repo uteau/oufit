@@ -3,6 +3,9 @@ import { CAMPOS } from "@/closet/etiquetas";
 
 export const conMayuscula = (texto: string) => texto.charAt(0).toUpperCase() + texto.slice(1);
 
+export const cuantasPrendas = (cuantas: number) =>
+  cuantas === 1 ? "1 prenda" : `${cuantas} prendas`;
+
 /** Cómo se llama una prenda según su tipo; "Prenda" si aún no lo tiene. */
 export function nombreDe({ etiquetas }: PrendaJson): string {
   const tipo = etiquetas.tipo?.valor;

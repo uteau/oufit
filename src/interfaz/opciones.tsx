@@ -1,0 +1,59 @@
+import { VALORES, type Campo, type ValorDe } from "@/closet/etiquetas";
+import { conMayuscula } from "./textos";
+
+const MUESTRAS: Record<ValorDe<"color">, string> = {
+  negro: "#1b1b1b",
+  blanco: "#ffffff",
+  gris: "#8f8f8f",
+  beige: "#dcc9a6",
+  marrón: "#6f4426",
+  rojo: "#c4261d",
+  rosa: "#ee9fb7",
+  naranja: "#ea7a1f",
+  amarillo: "#f1cc35",
+  verde: "#3b7d45",
+  azul: "#2c56a3",
+  morado: "#71418f",
+};
+
+interface PropsOpciones<C extends Campo> {
+  campo: C;
+  titulo: string;
+  nota?: string;
+  /** Si se pueden elegir varios a la vez. */
+  varios?: boolean;
+  elegidos: readonly ValorDe<C>[];
+  alElegir: (valor: ValorDe<C>) => void;
+}
+
+/** Los valores de una etiqueta, para elegir con un toque. */
+export function Opciones<C extends Campo>({
+  campo, titulo, nota, varios, elegidos, alElegir,
+}: PropsOpciones<C>) {
+  const valores: readonly ValorDe<C>[] = VALORES[campo];
+  return (
+    <fieldset className="opciones">
+      <legend>
+        {titulo}
+        {nota && <span className="nota"> ({nota})</span>}
+      </legend>
+      {valores.map((valor) => (
+        <label key={valor} className="opcion">
+          <input
+            type={varios ? "checkbox" : "radio"}
+            name={campo}
+            checked={elegidos.includes(valor)}
+            onChange={() => alElegir(valor)}
+          />
+          {campo === "color" && (
+            <span
+              className="muestra"
+              style={{ background: MUESTRAS[valor as keyof typeof MUESTRAS] }}
+            />
+          )}
+          {conMayuscula(valor)}
+        </label>
+      ))}
+    </fieldset>
+  );
+}
