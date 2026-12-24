@@ -1,17 +1,19 @@
+import { mkdir, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import sharp from "sharp";
 import { expect, test } from "vitest";
 import { FalloDelFotografo } from "@/closet/fotografo";
 import {
-  carpetaTemporal, corregir, esperarEstado, fotoGirada, fotoJpg, fotoPng, levantarApi, listar, pedir, subir,
+  carpetaTemporal, corregir, esperarEstado, esperarSugerencias, fotoGirada, fotoJpg, fotoPng, levantarApi, listar, pedir,
+  reprocesar, subir,
 } from "./ayudas";
 
 test("las prendas y sus fotos siguen ahí al reiniciar la app", async () => {
   const foto = await fotoJpg();
   const antes = await levantarApi();
   const { id } = await (await subir(antes.api, foto)).json();
-  const lista = await esperarEstado(antes.api, id, "lista");
+  const lista = await esperarSugerencias(antes.api, id);
   await antes.apagar();
 
   const { api } = await levantarApi({ carpeta: antes.carpeta });
@@ -125,6 +127,7 @@ test("un clóset creado antes de las etiquetas se abre con sus prendas y se pued
     id: "vieja",
     creadaEn: "2026-12-23T10:00:00.000Z",
     estado: "lista",
+    etiquetando: false,
     error: null,
     fotos: {
       original: "/api/prendas/vieja/fotos/original",
@@ -138,6 +141,59 @@ test("un clóset creado antes de las etiquetas se abre con sus prendas y se pued
   });
   await corregir(api, "vieja", { tipo: "calzado" });
   expect((await listar(api))[0]?.etiquetas.tipo).toEqual({ valor: "calzado", origen: "dueno" });
+});
+
+test("un clóset creado antes de separar las sugerencias se abre igual y no envía sus prendas a la IA", async () => {
+  const carpeta = await carpetaTemporal();
+  const db = new DatabaseSync(join(carpeta, "oufit.db"));
+  db.exec(`
+    CREATE TABLE prendas (
+      id TEXT PRIMARY KEY, dueno_id TEXT NOT NULL, creada_en TEXT NOT NULL,
+      estado TEXT NOT NULL CHECK (estado IN ('procesando', 'lista', 'error')),
+      foto_original TEXT NOT NULL, foto_catalogo TEXT,
+      error TEXT, intentos INTEGER NOT NULL DEFAULT 0
+    ) STRICT;
+    CREATE INDEX prendas_por_dueno ON prendas (dueno_id, creada_en);
+    CREATE TABLE etiquetas (
+      prenda_id TEXT NOT NULL REFERENCES prendas (id) ON DELETE CASCADE,
+      campo TEXT NOT NULL, valor TEXT NOT NULL,
+      origen TEXT NOT NULL CHECK (origen IN ('dueno', 'ia')),
+      PRIMARY KEY (prenda_id, campo, valor)
+    ) STRICT;
+    INSERT INTO prendas VALUES (
+      'vieja', 'dueno-de-prueba', '2026-12-23T10:00:00.000Z', 'lista',
+      'vieja/original-a.jpeg', 'vieja/catalogo-b.jpeg', NULL, 1
+    );
+    INSERT INTO etiquetas VALUES ('vieja', 'tipo', 'calzado', 'dueno');
+  `);
+  db.close();
+  await mkdir(join(carpeta, "fotos", "vieja"), { recursive: true });
+  const foto = await fotoJpg();
+  for (const nombre of ["original-a", "catalogo-b"])
+    await writeFile(join(carpeta, "fotos", "vieja", `${nombre}.jpeg`), foto);
+  let enviadas = 0;
+
+  const { api } = await levantarApi({
+    carpeta,
+    etiquetador: { sugerir: async () => (enviadas++, { tipo: "abrigo", color: "negro" }) },
+  });
+  // Al terminar otra prenda, la vieja ya habría pasado por la cola.
+  const { id } = await (await subir(api, foto)).json();
+  await esperarSugerencias(api, id);
+
+  expect(enviadas).toBe(1);
+  const vieja = (await listar(api)).find((p) => p.id === "vieja")!;
+  expect(vieja).toMatchObject({ estado: "lista", etiquetando: false });
+  expect(vieja.etiquetas).toMatchObject({ tipo: { valor: "calzado", origen: "dueno" }, color: null });
+  for (const url of [vieja.fotos.original, vieja.fotos.catalogo!])
+    expect(new Uint8Array(await (await pedir(api, url)).arrayBuffer())).toEqual(foto);
+
+  // Si el dueño la vuelve a procesar, sí las recibe.
+  await reprocesar(api, "vieja");
+  expect((await esperarSugerencias(api, "vieja")).etiquetas).toMatchObject({
+    tipo: { valor: "calzado", origen: "dueno" },
+    color: { valor: "negro", origen: "ia" },
+  });
 });
 
 test("si falla el Etiquetador, la prenda termina lista igual", async () => {

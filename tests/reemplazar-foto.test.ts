@@ -2,8 +2,8 @@ import { chmod, readdir } from "node:fs/promises";
 import { join } from "node:path";
 import { expect, test } from "vitest";
 import {
-  borrar, carpetaTemporal, corregir, descargar, esperarEstado, fotoGif, fotoJpg, fotoPng, levantarApi,
-  listar, pedir, reemplazar, reprocesar, subir,
+  borrar, carpetaTemporal, corregir, descargar, esperarEstado, esperarSugerencias, fotoGif, fotoJpg,
+  fotoPng, levantarApi, listar, pedir, reemplazar, reprocesar, subir,
 } from "./ayudas";
 
 const OCUPADA = { error: "Esta prenda ya se está procesando. Espera a que termine." };
@@ -16,7 +16,7 @@ test("reemplazar la foto rehace la de catálogo, borra las anteriores y conserva
     etiquetador: { sugerir: async () => ({ tipo: "abrigo", color: "negro" }) },
   });
   const { id } = await (await subir(api, await fotoJpg())).json();
-  await esperarEstado(api, id, "lista");
+  await esperarSugerencias(api, id);
   const antes = await (await corregir(api, id, { color: "gris" })).json();
   const nueva = await fotoPng();
 
@@ -31,7 +31,7 @@ test("reemplazar la foto rehace la de catálogo, borra las anteriores y conserva
   expect(await descargar(api, enCurso.fotos.original)).toEqual(nueva);
 
   pausa.resolve();
-  const lista = await esperarEstado(api, id, "lista");
+  const lista = await esperarSugerencias(api, id);
   expect(await descargar(api, lista.fotos.catalogo!)).toEqual(nueva);
   expect(lista.etiquetas).toEqual({
     tipo: { valor: "abrigo", origen: "ia" },

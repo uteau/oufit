@@ -5,7 +5,7 @@ import type { PrendaJson } from "@/api/contrato";
 import { BotonDeFoto } from "./boton-de-foto";
 import { Opciones } from "./opciones";
 import { cerrarPrenda, estaAbierta, usePrendaAbierta } from "./prenda-abierta";
-import { diaDeSubida, nombreDe } from "./textos";
+import { BUSCANDO_SUGERENCIAS, diaDeSubida, nombreDe } from "./textos";
 import { useDialogo } from "./use-dialogo";
 import { type CambioDeFoto, type Correccion, type UsoDelCloset } from "./use-closet";
 
@@ -58,6 +58,7 @@ function Detalle({
               {cambioDeFoto === "subiendo" ? "Subiendo tu foto…" : "Preparando la foto de catálogo…"}
             </p>
           )}
+          {prenda.etiquetando && !ocupada && <p role="status">{BUSCANDO_SUGERENCIAS}</p>}
           {prenda.error && !ocupada && <p className="error">{prenda.error}</p>}
           <CambiarFoto
             conError={prenda.estado === "error"}

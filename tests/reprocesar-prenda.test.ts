@@ -2,8 +2,8 @@ import { readdir } from "node:fs/promises";
 import { join } from "node:path";
 import { expect, test } from "vitest";
 import {
-  borrar, carpetaTemporal, corregir, descargar, esperarEstado, fotoJpg, fotoPng, levantarApi, listar,
-  reprocesar, subir,
+  borrar, carpetaTemporal, corregir, descargar, esperarEstado, esperarSugerencias, fotoJpg, fotoPng,
+  levantarApi, listar, reprocesar, subir,
 } from "./ayudas";
 
 const OCUPADA = { error: "Esta prenda ya se está procesando. Espera a que termine." };
@@ -44,11 +44,11 @@ test("reprocesar cambia la foto de catálogo y su dirección, y conserva la orig
   });
   const original = await fotoJpg();
   const { id } = await (await subir(api, original)).json();
-  await esperarEstado(api, id, "lista");
+  await esperarSugerencias(api, id);
   const antes = await (await corregir(api, id, { color: "gris", temporadas: ["invierno"] })).json();
 
   await reprocesar(api, id);
-  const despues = await esperarEstado(api, id, "lista");
+  const despues = await esperarSugerencias(api, id);
 
   expect(despues.fotos.original).toBe(antes.fotos.original);
   expect(await descargar(api, despues.fotos.original)).toEqual(original);

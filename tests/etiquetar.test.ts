@@ -1,6 +1,6 @@
 import { expect, test } from "vitest";
 import {
-  corregir, esperarEstado, fotoJpg, fotoPng, levantarApi, listar, pedir, reprocesar, subir,
+  corregir, esperarSugerencias, fotoJpg, fotoPng, levantarApi, listar, pedir, reprocesar, subir,
 } from "./ayudas";
 
 const SIN_ETIQUETAS = { tipo: null, color: null, estilo: null, temporadas: null };
@@ -8,7 +8,7 @@ const SIN_ETIQUETAS = { tipo: null, color: null, estilo: null, temporadas: null 
 async function conPrenda(opciones: Parameters<typeof levantarApi>[0] = {}) {
   const levantada = await levantarApi(opciones);
   const { id } = await (await subir(levantada.api, await fotoJpg())).json();
-  const prenda = await esperarEstado(levantada.api, id, "lista");
+  const prenda = await esperarSugerencias(levantada.api, id);
   return { ...levantada, id, prenda };
 }
 
@@ -96,7 +96,7 @@ test("distingue las etiquetas que sugirió la IA de las que fijó el dueño", as
   await corregir(api, id, { color: "gris" });
   pausa.resolve();
 
-  const { etiquetas } = await esperarEstado(api, id, "lista");
+  const { etiquetas } = await esperarSugerencias(api, id);
 
   expect(etiquetas).toEqual({
     tipo: { valor: "abrigo", origen: "ia" },
@@ -120,7 +120,7 @@ test("si el dueño quitó todas las temporadas, la IA no las vuelve a poner", as
   await corregir(api, id, { temporadas: [] });
   pausa.resolve();
 
-  expect((await esperarEstado(api, id, "lista")).etiquetas.temporadas).toBeNull();
+  expect((await esperarSugerencias(api, id)).etiquetas.temporadas).toBeNull();
 
   const { etiquetas } = await (await corregir(api, id, { temporadas: ["otoño"] })).json();
   expect(etiquetas.temporadas).toEqual({ valor: ["otoño"], origen: "dueno" });
@@ -167,7 +167,7 @@ test("al reprocesar, las sugerencias nuevas sustituyen a todas las anteriores; s
 
   for (let i = 0; i < 3; i++) {
     await reprocesar(api, id);
-    const { etiquetas } = await esperarEstado(api, id, "lista");
+    const { etiquetas } = await esperarSugerencias(api, id);
     expect(etiquetas).toEqual({ ...SIN_ETIQUETAS, tipo: { valor: "vestido", origen: "ia" } });
   }
   expect(respuestas).toEqual([]);

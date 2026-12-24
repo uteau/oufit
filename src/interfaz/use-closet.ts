@@ -24,7 +24,7 @@ interface PeticionDeFoto {
   queFallo: string;
 }
 
-/** Las prendas del clóset, al día mientras alguna se procesa. */
+/** Las prendas del clóset, al día mientras alguna se procesa o espera sugerencias. */
 export function useCloset() {
   // Lo último que confirmó el servidor.
   const [confirmadas, setConfirmadas] = useState<PrendaJson[] | null>(null);
@@ -83,7 +83,8 @@ export function useCloset() {
     etiquetas: conCambios(p.etiquetas, cambios[p.id] ?? {}),
   })) ?? null;
 
-  const hayPendientes = prendas?.some((p) => p.estado === "procesando") ?? false;
+  const hayPendientes =
+    prendas?.some((p) => p.estado === "procesando" || p.etiquetando) ?? false;
   useEffect(() => {
     if (!hayPendientes) return;
     // Un corte breve del wifi no merece un aviso: se vuelve a consultar enseguida.
@@ -154,13 +155,16 @@ export function useCloset() {
           typeof correccion === "function"
             ? correccion((await pedirApi<PrendaJson>(`/api/prendas/${id}`)).etiquetas)
             : correccion;
-        const corregida = await pedirApi<PrendaJson>(`/api/prendas/${id}/etiquetas`, {
+        await pedirApi<PrendaJson>(`/api/prendas/${id}/etiquetas`, {
           method: "PATCH",
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify(porGuardar),
         });
-        // Solo las etiquetas: el resto pudo cambiar mientras llegaba esta respuesta.
-        actualizar((p) => (p.id === id ? { ...p, etiquetas: corregida.etiquetas } : p));
+        // Solo lo corregido: mientras llegaba esta respuesta pudo cambiar el resto, y también
+        // las sugerencias de la IA.
+        actualizar((p) =>
+          p.id === id ? { ...p, etiquetas: conCambios(p.etiquetas, porGuardar) } : p,
+        );
       } catch (causa) {
         avisarDelFallo(id, "No pudimos guardar las etiquetas.", causa);
       }

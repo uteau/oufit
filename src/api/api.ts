@@ -35,6 +35,7 @@ function aJson(prenda: Prenda): PrendaJson {
     error: prenda.error,
     fotos: { original, catalogo },
     miniaturas: { original: enMiniatura(original), catalogo: catalogo && enMiniatura(catalogo) },
+    etiquetando: prenda.etiquetando,
     etiquetas: prenda.etiquetas,
   };
 }

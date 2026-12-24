@@ -34,6 +34,8 @@ Para activarlo:
 3. Si aún no tienes `.env`, créalo con `cp .env.example .env`. Escribe la key en `LLM_API_KEY`, solo en ese archivo.
 4. Reinicia la app.
 
+La foto de catálogo aparece sin esperar a la IA; las sugerencias llegan después, solas. Mientras tanto, la prenda dice "Buscando sugerencias…" y ya la puedes etiquetar.
+
 Las sugerencias aparecen con borde punteado en el detalle de la prenda. Al tocar una opción, la etiqueta pasa a ser tuya y la IA ya no la cambia. Si no llegan, la terminal donde corre la app dice por qué. Para desactivarlo, deja `LLM_API_KEY` vacía y reinicia.
 
 ## Abrirla desde el celular

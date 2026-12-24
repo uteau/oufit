@@ -5,8 +5,8 @@ import type { Foto } from "./foto";
 export interface Etiquetador {
   /**
    * Lo que devuelve sustituye a todas las sugerencias anteriores: un campo ausente queda vacío.
-   * Con null, o si falla, las anteriores se conservan. El clóset espera la respuesta:
-   * debe llegar en un tiempo acotado. El error queda en el registro: no debe llevar secretos.
+   * Con null, o si falla, las anteriores se conservan. Las demás prendas esperan
+   * su turno: debe responder en un tiempo acotado. El error queda en el registro: no debe llevar secretos.
    */
   sugerir(foto: Foto): Promise<Sugerencias | null>;
 }

@@ -27,12 +27,14 @@ function elegirFotografo(carpeta: string): Fotografo {
 }
 
 function elegirEtiquetador(): Etiquetador {
-  // Para las pruebas de navegador: no llama a Google.
-  if (process.env.OUFIT_ETIQUETADOR === "simulado")
+  // Para las pruebas de navegador: no llaman a Google. El lento deja ver la espera.
+  const simulado = process.env.OUFIT_ETIQUETADOR;
+  if (simulado === "simulado" || simulado === "simulado-lento")
     return {
-      sugerir: async () => ({
-        tipo: "abrigo", color: "negro", estilo: "formal", temporadas: ["otoño", "invierno"],
-      }),
+      async sugerir() {
+        if (simulado === "simulado-lento") await new Promise((r) => setTimeout(r, 4000));
+        return { tipo: "abrigo", color: "negro", estilo: "formal", temporadas: ["otoño", "invierno"] };
+      },
     };
   return crearEtiquetadorDeGemini({
     key: process.env.LLM_API_KEY,

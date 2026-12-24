@@ -6,6 +6,8 @@ export const TITULOS: Record<Campo, string> = {
   tipo: "Tipo", color: "Color", estilo: "Estilo", temporadas: "Temporada",
 };
 
+export const BUSCANDO_SUGERENCIAS = "Buscando sugerencias…";
+
 export const conMayuscula = (texto: string) => texto.charAt(0).toUpperCase() + texto.slice(1);
 
 export const cuantasPrendas = (cuantas: number) =>

@@ -24,7 +24,7 @@ async function puertoLibre(): Promise<number> {
 }
 
 /** Cada prueba enciende la app compilada, con su propio puerto y una carpeta de datos temporal. */
-export const test = base.extend<{ app: App; etiquetador: "ninguno" | "simulado" }>({
+export const test = base.extend<{ app: App; etiquetador: "ninguno" | "simulado" | "simulado-lento" }>({
   etiquetador: ["ninguno", { option: true }],
   app: async ({ etiquetador }, usar) => {
     const carpeta = await mkdtemp(join(tmpdir(), "oufit-navegador-"));

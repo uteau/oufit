@@ -84,14 +84,21 @@ export async function listar(api: Api): Promise<PrendaJson[]> {
   return ((await (await pedir(api, "/api/prendas")).json()) as { prendas: PrendaJson[] }).prendas;
 }
 
-export async function esperarEstado(api: Api, id: string, estado: PrendaJson["estado"]) {
+async function esperar(api: Api, id: string, que: string, llego: (prenda: PrendaJson) => boolean) {
   for (let i = 0; i < 200; i++) {
     const prenda = (await (await pedir(api, `/api/prendas/${id}`)).json()) as PrendaJson;
-    if (prenda.estado === estado) return prenda;
+    if (llego(prenda)) return prenda;
     await new Promise((r) => setTimeout(r, 5));
   }
-  throw new Error(`La prenda ${id} no llegó al estado ${estado}`);
+  throw new Error(`La prenda ${id} no llegó a: ${que}`);
 }
+
+export const esperarEstado = (api: Api, id: string, estado: PrendaJson["estado"]) =>
+  esperar(api, id, estado, (prenda) => prenda.estado === estado);
+
+/** Lista y sin nada pendiente: el Etiquetador ya respondió o falló. */
+export const esperarSugerencias = (api: Api, id: string) =>
+  esperar(api, id, "etiquetada", (prenda) => prenda.estado === "lista" && !prenda.etiquetando);
 
 const lienzo = (ancho: number, alto: number) =>
   sharp({ create: { width: ancho, height: alto, channels: 3, background: "#a33" } });

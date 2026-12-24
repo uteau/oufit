@@ -14,7 +14,7 @@ const MODELOS_GRATUITOS = [
 const MODELO_POR_DEFECTO = "gemini-3.5-flash-lite";
 
 const LADO_MAXIMO = 1024;
-/** Mientras se espera a Gemini, las demás prendas también esperan. */
+/** Mientras se espera a Gemini, las sugerencias de las demás prendas también esperan. */
 const LIMITE_MS = 30_000;
 
 /** Para que Gemini no tenga que inventar. No está en las listas, así que el clóset lo descarta. */

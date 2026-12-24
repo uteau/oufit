@@ -11,6 +11,8 @@ export interface PrendaJson {
   fotos: { original: string; catalogo: string | null };
   /** Las mismas fotos, ligeras: para la cuadrícula y otros cuadros pequeños. */
   miniaturas: { original: string; catalogo: string | null };
+  /** Si la IA aún puede sugerir etiquetas para esta foto. La prenda ya está `lista`. */
+  etiquetando: boolean;
   etiquetas: Etiquetas;
 }
 

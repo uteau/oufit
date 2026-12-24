@@ -23,6 +23,8 @@ export interface Prenda {
   versiones: { original: string; catalogo: string | null };
   /** Qué falló, en español. Solo existe en el estado `error`. */
   error: string | null;
+  /** Si faltan las sugerencias del Etiquetador. Se piden cuando la prenda ya está `lista`. */
+  etiquetando: boolean;
   etiquetas: Etiquetas;
 }
 
@@ -75,6 +77,8 @@ interface Fila {
   error: string | null;
   /** Cuántas veces se empezó a procesar. */
   intentos: number;
+  /** 1 si falta preguntarle al Etiquetador por la foto de catálogo actual. */
+  por_etiquetar: 0 | 1;
   /** JSON de `COLUMNA_ETIQUETAS`. */
   etiquetas: string;
 }
@@ -82,7 +86,7 @@ interface Fila {
 const PRENDAS = `SELECT prendas.*, ${COLUMNA_ETIQUETAS} FROM prendas`;
 
 const VOLVER_A_PROCESAR =
-  "UPDATE prendas SET estado = 'procesando', error = NULL, intentos = 0";
+  "UPDATE prendas SET estado = 'procesando', error = NULL, intentos = 0, por_etiquetar = 0";
 
 const FALLO_SIN_EXPLICAR =
   "No pudimos preparar la foto de catálogo. Tu foto original está guardada.";
@@ -103,6 +107,7 @@ const aPrenda = (fila: Fila): Prenda => ({
     catalogo: fila.foto_catalogo && versionDe(fila.foto_catalogo),
   },
   error: fila.estado === "error" ? (fila.error ?? FALLO_SIN_EXPLICAR) : null,
+  etiquetando: fila.por_etiquetar === 1,
   etiquetas: leerEtiquetas(fila.etiquetas),
 });
 
@@ -119,14 +124,20 @@ export function abrirCloset({ carpeta, duenoId, fotografo, etiquetador }: Opcion
       foto_original TEXT NOT NULL,
       foto_catalogo TEXT,
       error TEXT,
-      intentos INTEGER NOT NULL DEFAULT 0
+      intentos INTEGER NOT NULL DEFAULT 0,
+      por_etiquetar INTEGER NOT NULL DEFAULT 0
     ) STRICT;
     CREATE INDEX IF NOT EXISTS prendas_por_dueno ON prendas (dueno_id, creada_en);
   `);
   crearTablaDeEtiquetas(db);
-  // Los clósets del ticket 01 se crearon sin estas columnas.
+  // Los clósets antiguos se crearon sin estas columnas. Sus prendas no quedan por etiquetar:
+  // no se envía a la IA nada que el dueño no haya pedido.
   const columnas = db.prepare("PRAGMA table_info(prendas)").all();
-  for (const [nombre, tipo] of [["error", "TEXT"], ["intentos", "INTEGER NOT NULL DEFAULT 0"]])
+  for (const [nombre, tipo] of [
+    ["error", "TEXT"],
+    ["intentos", "INTEGER NOT NULL DEFAULT 0"],
+    ["por_etiquetar", "INTEGER NOT NULL DEFAULT 0"],
+  ])
     if (!columnas.some(({ name }) => name === nombre))
       db.exec(`ALTER TABLE prendas ADD COLUMN ${nombre} ${tipo}`);
   let cerrado = false;
@@ -200,19 +211,6 @@ export function abrirCloset({ carpeta, duenoId, fotografo, etiquetador }: Opcion
         id,
         duenoId,
       );
-      // Las etiquetas son opcionales: si el Etiquetador falla, la prenda termina igual.
-      try {
-        // Se envía la de catálogo: no lleva lo que había alrededor de la prenda.
-        const sugerencias = await etiquetador.sugerir(foto);
-        if (sugerencias && !abandonada(id)) {
-          const admitidas = soloAdmitidas(sugerencias);
-          if (Object.values(admitidas).flat().length === 0)
-            console.warn(`Sin sugerencias de la IA para la prenda ${id}: no reconoció ninguna etiqueta.`);
-          fijarEtiquetas(db, id, admitidas, "ia");
-        }
-      } catch (causa) {
-        console.error(`No se pudo etiquetar la prenda ${id}`, causa);
-      }
     } catch (causa) {
       if (abandonada(id)) return;
       console.error(`No se pudo procesar la prenda ${id}`, causa);
@@ -223,36 +221,71 @@ export function abrirCloset({ carpeta, duenoId, fotografo, etiquetador }: Opcion
     // Antes de darla por terminada: si la app se cierra aquí, al abrirla se retoma y se completa.
     await quitarFotosViejas(id);
     if (cerrado) return;
-    db.prepare("UPDATE prendas SET estado = ?, error = ? WHERE id = ? AND dueno_id = ?").run(
-      estado,
-      error,
-      id,
-      duenoId,
-    );
+    const porEtiquetar = estado === "lista" ? 1 : 0;
+    db.prepare(
+      "UPDATE prendas SET estado = ?, error = ?, por_etiquetar = ? WHERE id = ? AND dueno_id = ?",
+    ).run(estado, error, porEtiquetar, id, duenoId);
+    if (porEtiquetar) encolarEtiquetado(id);
   }
 
-  async function procesarHastaTerminar(id: string): Promise<void> {
-    await procesar(id);
-    // Un borrado la interrumpe. Si ese borrado falla, la prenda sigue ahí y hay que retomarla.
-    await borrando.get(id)?.catch(() => {});
-    if (!cerrado && buscar(id)?.estado === "procesando") encolar(id);
+  /** Las etiquetas son opcionales: si el Etiquetador falla, la prenda se queda sin sugerencias. */
+  async function etiquetar(id: string): Promise<void> {
+    if (abandonada(id)) return;
+    const { por_etiquetar, foto_catalogo: archivo } = buscar(id)!;
+    if (!por_etiquetar || !archivo) return;
+    /** Si la foto cambió, lo que se sepa de la anterior no sirve: la nueva espera su propio turno. */
+    const vigente = () => {
+      const fila = abandonada(id) ? undefined : buscar(id);
+      return fila?.por_etiquetar === 1 && fila.foto_catalogo === archivo;
+    };
+    try {
+      // Se envía la de catálogo: no lleva lo que había alrededor de la prenda.
+      const sugerencias = await etiquetador.sugerir(await leerFoto(archivo));
+      if (!vigente()) return;
+      if (sugerencias) {
+        const admitidas = soloAdmitidas(sugerencias);
+        if (Object.values(admitidas).flat().length === 0)
+          console.warn(`Sin sugerencias de la IA para la prenda ${id}: no reconoció ninguna etiqueta.`);
+        fijarEtiquetas(db, id, admitidas, "ia");
+      }
+    } catch (causa) {
+      if (!vigente()) return;
+      console.error(`No se pudo etiquetar la prenda ${id}`, causa);
+    }
+    db.prepare("UPDATE prendas SET por_etiquetar = 0 WHERE id = ? AND dueno_id = ?").run(id, duenoId);
   }
 
-  // Las fotos se procesan de una en una. Lo que quede a medias al cerrar se retoma al abrir.
-  let cola = Promise.resolve();
-  function encolar(id: string): void {
-    cola = cola
-      .then(() => (cerrado ? undefined : procesarHastaTerminar(id)))
-      .catch((causa) => console.error(`No se pudo guardar el estado de la prenda ${id}`, causa));
+  /** Hace el trabajo de una prenda cada vez. Lo que quede a medias al cerrar se retoma al abrir. */
+  function crearCola(trabajo: (id: string) => Promise<void>, falta: (fila: Fila) => boolean) {
+    let cola = Promise.resolve();
+    return function encolar(id: string): void {
+      cola = cola
+        .then(async () => {
+          if (cerrado) return;
+          await trabajo(id);
+          // Un borrado lo interrumpe. Si ese borrado falla, la prenda sigue ahí y hay que retomarla.
+          await borrando.get(id)?.catch(() => {});
+          const fila = cerrado ? undefined : buscar(id);
+          if (fila && falta(fila)) encolar(id);
+        })
+        .catch((causa) => console.error(`No se pudo guardar el estado de la prenda ${id}`, causa));
+    };
   }
+
+  // Van aparte: si la IA tarda en responder, las fotos de las demás prendas no la esperan.
+  const encolar = crearCola(procesar, (fila) => fila.estado === "procesando");
+  const encolarEtiquetado = crearCola(etiquetar, (fila) => fila.por_etiquetar === 1);
 
   db.prepare(
     "UPDATE prendas SET estado = 'error', error = ? WHERE dueno_id = ? AND estado = 'procesando' AND intentos >= ?",
   ).run(DEMASIADOS_INTENTOS, duenoId, INTENTOS_MAXIMOS);
   const pendientes = db
-    .prepare("SELECT id FROM prendas WHERE dueno_id = ? AND estado = 'procesando' ORDER BY creada_en")
-    .all(duenoId) as unknown as Pick<Fila, "id">[];
-  for (const { id } of pendientes) encolar(id);
+    .prepare(
+      "SELECT id, estado FROM prendas WHERE dueno_id = ? AND (estado = 'procesando' OR por_etiquetar = 1) ORDER BY creada_en",
+    )
+    .all(duenoId) as unknown as Pick<Fila, "id" | "estado">[];
+  for (const { id, estado } of pendientes)
+    (estado === "procesando" ? encolar : encolarEtiquetado)(id);
 
   async function eliminar(id: string): Promise<void> {
     await escrituras;

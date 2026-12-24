@@ -6,7 +6,7 @@ import { afterEach, expect, test, vi } from "vitest";
 import {
   crearEtiquetadorDeGemini, type OpcionesDeGemini,
 } from "@/closet/etiquetador-gemini";
-import { corregir, esperarEstado, levantarApi, listar, reprocesar, subir } from "./ayudas";
+import { corregir, esperarSugerencias, levantarApi, listar, reprocesar, subir } from "./ayudas";
 
 const KEY = "key-secreta-de-prueba";
 const SIN_ETIQUETAS = { tipo: null, color: null, estilo: null, temporadas: null };
@@ -78,7 +78,7 @@ async function etiquetar(opciones: OpcionesDeGemini) {
   );
   const { api } = await levantarApi({ etiquetador: crearEtiquetadorDeGemini(opciones) });
   const { id } = await (await subir(api, await fotoGrande())).json();
-  const prenda = await esperarEstado(api, id, "lista");
+  const prenda = await esperarSugerencias(api, id);
   const registro = () =>
     registros
       .flatMap((r) => r.mock.calls.flat())
@@ -211,7 +211,7 @@ test("reprocesar con Gemini respeta lo que fijó el dueño", async () => {
 
   await reprocesar(api, id);
 
-  expect((await esperarEstado(api, id, "lista")).etiquetas).toMatchObject({
+  expect((await esperarSugerencias(api, id)).etiquetas).toMatchObject({
     tipo: { valor: "abrigo", origen: "ia" },
     color: { valor: "gris", origen: "dueno" },
   });

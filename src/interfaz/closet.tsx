@@ -11,7 +11,9 @@ import {
   abrirHojaDeFiltros, filtrosPuestos, quitarFiltros, useFiltros, useHojaDeFiltros,
 } from "./filtros-activos";
 import { abrirPrenda, direccionDe } from "./prenda-abierta";
-import { cuantasPrendas, diaDeSubida, estaIncompleta, nombreDe, pieDe } from "./textos";
+import {
+  BUSCANDO_SUGERENCIAS, cuantasPrendas, diaDeSubida, estaIncompleta, nombreDe, pieDe,
+} from "./textos";
 import { useCloset } from "./use-closet";
 import { hayDialogoAbierto } from "./use-dialogo";
 
@@ -232,7 +234,9 @@ function Prenda({ prenda }: { prenda: PrendaJson }) {
           {estado && <span className="estado">{estado}</span>}
           {!incompleta && !estado && <span>{pieDe(prenda)}</span>}
           {incompleta && prenda.estado !== "procesando" && (
-            <span className="incompleta">Faltan etiquetas</span>
+            <span className={prenda.etiquetando ? undefined : "incompleta"}>
+              {prenda.etiquetando ? BUSCANDO_SUGERENCIAS : "Faltan etiquetas"}
+            </span>
           )}
         </span>
       </a>
