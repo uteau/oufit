@@ -66,7 +66,7 @@ function Guia() {
   return (
     <ol className="guia">
       <li>Extiende la prenda, sin pliegues.</li>
-      <li>Ponla sobre una superficie lisa que contraste con su color.</li>
+      <li>Ponla sobre una superficie de un solo color, sin estampados, que contraste con ella.</li>
       <li>Toma la foto desde arriba, con la prenda completa.</li>
     </ol>
   );
