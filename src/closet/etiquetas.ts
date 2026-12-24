@@ -15,13 +15,15 @@ export const VALORES = {
 export type Campo = keyof typeof VALORES;
 export const CAMPOS = Object.keys(VALORES) as Campo[];
 
-type ValorDe<C extends Campo> = (typeof VALORES)[C][number];
+export type ValorDe<C extends Campo> = (typeof VALORES)[C][number];
 
 /** Quién decidió una etiqueta. La IA nunca cambia las del dueño. */
 export type Origen = "dueno" | "ia";
 
 /** Lo que vale cada etiqueta. Solo las temporadas admiten varios valores. */
 export type ValorDeEtiqueta<C extends Campo> = C extends "temporadas" ? ValorDe<C>[] : ValorDe<C>;
+
+export const admiteVarios = (campo: Campo) => campo === "temporadas";
 
 /** Un campo en null está sin etiquetar. */
 export type Etiquetas = {
@@ -31,10 +33,20 @@ export type Etiquetas = {
 /** Un campo ausente no cambia. Una lista de temporadas vacía las quita. */
 export type CambiosDeEtiquetas = { [C in Campo]?: ValorDeEtiqueta<C> };
 
+/** Una lista vacía deja el campo sin etiquetar. */
+export const aEtiqueta = (valor: string | readonly string[], origen: Origen) =>
+  Array.isArray(valor) && valor.length === 0 ? null : { valor, origen };
+
+/** Cómo quedan las etiquetas cuando el dueño hace esos cambios. */
+export function conCambios(etiquetas: Etiquetas, cambios: CambiosDeEtiquetas): Etiquetas {
+  const fijadas = Object.entries(cambios).map(([campo, valor]) => [campo, aEtiqueta(valor, "dueno")]);
+  return { ...etiquetas, ...Object.fromEntries(fijadas) };
+}
+
 /** Si `valor`, venga de donde venga, se puede guardar en ese campo. */
 export function esAdmitido(campo: Campo, valor: unknown): boolean {
   const admitidos: readonly unknown[] = VALORES[campo];
-  return campo === "temporadas"
+  return admiteVarios(campo)
     ? Array.isArray(valor) && valor.every((uno) => admitidos.includes(uno))
     : admitidos.includes(valor);
 }

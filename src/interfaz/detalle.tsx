@@ -2,10 +2,10 @@
 
 import { useLayoutEffect, useRef, useState, type SyntheticEvent } from "react";
 import type { PrendaJson } from "@/api/contrato";
-import { VALORES, type CambiosDeEtiquetas, type Campo } from "@/closet/etiquetas";
-import { cerrarPrenda, usePrendaAbierta } from "./prenda-abierta";
+import { admiteVarios, VALORES, type Campo, type ValorDe } from "@/closet/etiquetas";
+import { cerrarPrenda, estaAbierta, usePrendaAbierta } from "./prenda-abierta";
 import { conMayuscula, diaDeSubida, nombreDe } from "./textos";
-import type { UsoDelCloset } from "./use-closet";
+import { fotoDe, type Correccion, type UsoDelCloset } from "./use-closet";
 
 /** El detalle de la prenda que indica la dirección, si existe. */
 export function DetalleAbierto({ closet }: { closet: UsoDelCloset }) {
@@ -18,7 +18,7 @@ export function DetalleAbierto({ closet }: { closet: UsoDelCloset }) {
       key={prenda.id}
       prenda={prenda}
       error={errorDePrenda?.id === prenda.id ? errorDePrenda.mensaje : null}
-      alCorregir={(cambios) => closet.corregir(prenda.id, cambios)}
+      alCorregir={(correccion) => closet.corregir(prenda.id, correccion)}
       alBorrar={() => closet.borrar(prenda.id)}
     />
   );
@@ -27,8 +27,8 @@ export function DetalleAbierto({ closet }: { closet: UsoDelCloset }) {
 interface PropsDetalle {
   prenda: PrendaJson;
   error: string | null;
-  alCorregir: (cambios: CambiosDeEtiquetas) => void;
-  /** Dice si se borró. */
+  alCorregir: (correccion: Correccion) => void;
+  /** Dice si la prenda ya no está. */
   alBorrar: () => Promise<boolean>;
 }
 
@@ -63,7 +63,7 @@ function Detalle({ prenda, error, alCorregir, alBorrar }: PropsDetalle) {
     >
       <div className="contenido-detalle">
         <div className="foto-detalle" data-estado={prenda.estado}>
-          <img src={prenda.fotos.catalogo ?? prenda.fotos.original} alt={nombreDe(prenda)} />
+          <img src={fotoDe(prenda)} alt={nombreDe(prenda)} />
         </div>
         <div className="datos-detalle">
           <h2 id="titulo-detalle">{nombreDe(prenda)}</h2>
@@ -77,13 +77,13 @@ function Detalle({ prenda, error, alCorregir, alBorrar }: PropsDetalle) {
         <p role="alert" className="error">
           {error}
         </p>
-        <AccionesDelDetalle alBorrar={alBorrar} />
+        <AccionesDelDetalle id={prenda.id} alBorrar={alBorrar} />
       </footer>
     </dialog>
   );
 }
 
-function AccionesDelDetalle({ alBorrar }: Pick<PropsDetalle, "alBorrar">) {
+function AccionesDelDetalle({ id, alBorrar }: { id: string } & Pick<PropsDetalle, "alBorrar">) {
   const [paso, setPaso] = useState<"nada" | "confirmar" | "borrando">("nada");
 
   if (paso === "nada")
@@ -100,8 +100,9 @@ function AccionesDelDetalle({ alBorrar }: Pick<PropsDetalle, "alBorrar">) {
 
   async function borrar() {
     setPaso("borrando");
-    if (await alBorrar()) cerrarPrenda();
-    else setPaso("nada");
+    if (!(await alBorrar())) return setPaso("nada");
+    // Mientras se borraba, el dueño pudo volver al clóset o abrir otra prenda.
+    if (estaAbierta(id)) cerrarPrenda();
   }
 
   return (
@@ -133,7 +134,7 @@ function AccionesDelDetalle({ alBorrar }: Pick<PropsDetalle, "alBorrar">) {
   );
 }
 
-const MUESTRAS: Record<(typeof VALORES)["color"][number], string> = {
+const MUESTRAS: Record<ValorDe<"color">, string> = {
   negro: "#1b1b1b",
   blanco: "#ffffff",
   gris: "#8f8f8f",
@@ -176,13 +177,13 @@ function Etiquetas({ prenda, alCorregir }: Pick<PropsDetalle, "prenda" | "alCorr
         titulo="Temporada"
         nota="una o varias"
         elegidos={elegidas}
-        alElegir={(valor) =>
-          alCorregir({
-            temporadas: elegidas.includes(valor)
-              ? elegidas.filter((otra) => otra !== valor)
-              : [...elegidas, valor],
-          })
-        }
+        alElegir={(valor) => {
+          const quitar = elegidas.includes(valor);
+          alCorregir(({ temporadas: actuales }) => {
+            const otras = (actuales?.valor ?? []).filter((otra) => otra !== valor);
+            return { temporadas: quitar ? otras : [...otras, valor] };
+          });
+        }}
       />
     </div>
   );
@@ -192,12 +193,12 @@ interface PropsOpciones<C extends Campo> {
   campo: C;
   titulo: string;
   nota?: string;
-  elegidos: readonly (typeof VALORES)[C][number][];
-  alElegir: (valor: (typeof VALORES)[C][number]) => void;
+  elegidos: readonly ValorDe<C>[];
+  alElegir: (valor: ValorDe<C>) => void;
 }
 
 function Opciones<C extends Campo>({ campo, titulo, nota, elegidos, alElegir }: PropsOpciones<C>) {
-  const valores: readonly (typeof VALORES)[C][number][] = VALORES[campo];
+  const valores: readonly ValorDe<C>[] = VALORES[campo];
   return (
     <fieldset className="opciones">
       <legend>
@@ -207,7 +208,7 @@ function Opciones<C extends Campo>({ campo, titulo, nota, elegidos, alElegir }: 
       {valores.map((valor) => (
         <label key={valor} className="opcion">
           <input
-            type={campo === "temporadas" ? "checkbox" : "radio"}
+            type={admiteVarios(campo) ? "checkbox" : "radio"}
             name={campo}
             checked={elegidos.includes(valor)}
             onChange={() => alElegir(valor)}

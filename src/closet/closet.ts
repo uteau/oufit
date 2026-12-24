@@ -4,9 +4,10 @@ import { mkdir, readFile, rm, writeFile } from "node:fs/promises";
 import { extname, join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import type { Etiquetador } from "./etiquetador";
+import type { CambiosDeEtiquetas, Etiquetas } from "./etiquetas";
 import {
-  CAMPOS, VALORES, type Campo, type CambiosDeEtiquetas, type Etiquetas, type Origen,
-} from "./etiquetas";
+  COLUMNA_ETIQUETAS, crearTablaDeEtiquetas, fijarEtiquetas, leerEtiquetas,
+} from "./etiquetas-guardadas";
 import { reconocerFoto, type Foto, type FormatoDeFoto } from "./foto";
 import { FalloDelFotografo, type Fotografo } from "./fotografo";
 
@@ -59,22 +60,11 @@ interface Fila {
   error: string | null;
   /** Cuántas veces se empezó a procesar. */
   intentos: number;
-  /** Lista JSON de `FilaDeEtiqueta`. */
+  /** JSON de `COLUMNA_ETIQUETAS`. */
   etiquetas: string;
 }
 
-interface FilaDeEtiqueta {
-  campo: Campo;
-  valor: string;
-  origen: Origen;
-}
-
-const PRENDAS = `
-  SELECT prendas.*, (
-    SELECT json_group_array(json_object('campo', campo, 'valor', valor, 'origen', origen))
-    FROM etiquetas WHERE prenda_id = prendas.id
-  ) AS etiquetas
-  FROM prendas`;
+const PRENDAS = `SELECT prendas.*, ${COLUMNA_ETIQUETAS} FROM prendas`;
 
 const FALLO_SIN_EXPLICAR =
   "No pudimos preparar la foto de catálogo. Tu foto original está guardada.";
@@ -83,25 +73,13 @@ const INTENTOS_MAXIMOS = 3;
 const DEMASIADOS_INTENTOS =
   "oufit se cerró varias veces mientras preparaba esta foto. Puede que a la computadora le falte memoria. Tu foto original está guardada.";
 
-function aEtiquetas(json: string): Etiquetas {
-  const filas = JSON.parse(json) as FilaDeEtiqueta[];
-  const etiquetas = CAMPOS.map((campo) => {
-    const propias = filas.filter((fila) => fila.campo === campo);
-    if (propias.length === 0) return [campo, null];
-    const valores = VALORES[campo].filter((valor) => propias.some((f) => f.valor === valor));
-    const valor = campo === "temporadas" ? valores : valores[0];
-    return [campo, { valor, origen: propias[0]!.origen }];
-  });
-  return Object.fromEntries(etiquetas) as Etiquetas;
-}
-
 const aPrenda = (fila: Fila): Prenda => ({
   id: fila.id,
   creadaEn: fila.creada_en,
   estado: fila.estado,
   tieneCatalogo: fila.foto_catalogo !== null,
   error: fila.estado === "error" ? (fila.error ?? FALLO_SIN_EXPLICAR) : null,
-  etiquetas: aEtiquetas(fila.etiquetas),
+  etiquetas: leerEtiquetas(fila.etiquetas),
 });
 
 export function abrirCloset({ carpeta, duenoId, fotografo, etiquetador }: OpcionesCloset): Closet {
@@ -120,15 +98,8 @@ export function abrirCloset({ carpeta, duenoId, fotografo, etiquetador }: Opcion
       intentos INTEGER NOT NULL DEFAULT 0
     ) STRICT;
     CREATE INDEX IF NOT EXISTS prendas_por_dueno ON prendas (dueno_id, creada_en);
-    -- Una fila por valor: una prenda con dos temporadas tiene dos filas del mismo campo.
-    CREATE TABLE IF NOT EXISTS etiquetas (
-      prenda_id TEXT NOT NULL REFERENCES prendas (id) ON DELETE CASCADE,
-      campo TEXT NOT NULL,
-      valor TEXT NOT NULL,
-      origen TEXT NOT NULL CHECK (origen IN ('dueno', 'ia')),
-      PRIMARY KEY (prenda_id, campo, valor)
-    ) STRICT;
   `);
+  crearTablaDeEtiquetas(db);
   // Los clósets del ticket 01 se crearon sin estas columnas.
   const columnas = db.prepare("PRAGMA table_info(prendas)").all();
   for (const [nombre, tipo] of [["error", "TEXT"], ["intentos", "INTEGER NOT NULL DEFAULT 0"]])
@@ -140,31 +111,6 @@ export function abrirCloset({ carpeta, duenoId, fotografo, etiquetador }: Opcion
     db.prepare(`${PRENDAS} WHERE id = ? AND dueno_id = ?`).get(id, duenoId) as
       | Fila
       | undefined;
-
-  /** La prenda debe ser de este dueño. Lo que él ya fijó, la IA no lo cambia. */
-  function fijar(id: string, cambios: CambiosDeEtiquetas, origen: Origen): void {
-    const quitar = db.prepare("DELETE FROM etiquetas WHERE prenda_id = ? AND campo = ?");
-    const fijadaPorElDueno = db.prepare(
-      "SELECT 1 FROM etiquetas WHERE prenda_id = ? AND campo = ? AND origen = 'dueno'",
-    );
-    const poner = db.prepare(
-      "INSERT INTO etiquetas (prenda_id, campo, valor, origen) VALUES (?, ?, ?, ?)",
-    );
-    db.exec("BEGIN IMMEDIATE");
-    try {
-      for (const campo of CAMPOS) {
-        const valor = cambios[campo];
-        if (valor === undefined) continue;
-        if (origen === "ia" && fijadaPorElDueno.get(id, campo)) continue;
-        quitar.run(id, campo);
-        for (const uno of new Set([valor].flat())) poner.run(id, campo, uno, origen);
-      }
-      db.exec("COMMIT");
-    } catch (causa) {
-      db.exec("ROLLBACK");
-      throw causa;
-    }
-  }
 
   async function guardarFoto(id: string, cual: CualFoto, foto: Foto): Promise<string> {
     const archivo = join(id, `${cual}.${foto.formato}`);
@@ -181,7 +127,7 @@ export function abrirCloset({ carpeta, duenoId, fotografo, etiquetador }: Opcion
   }
 
   // Borrar puede coincidir con el procesamiento, que escribe en la misma carpeta.
-  const borrando = new Set<string>();
+  const borrando = new Map<string, Promise<void>>();
   let escritura: Promise<unknown> = Promise.resolve();
   /** Si ya no tiene sentido seguir procesando la prenda. */
   const abandonada = (id: string) => cerrado || borrando.has(id) || !buscar(id);
@@ -209,7 +155,7 @@ export function abrirCloset({ carpeta, duenoId, fotografo, etiquetador }: Opcion
       // Las etiquetas son opcionales: si el Etiquetador falla, la prenda termina igual.
       try {
         const sugerencias = await etiquetador.sugerir(original);
-        if (!abandonada(id)) fijar(id, sugerencias, "ia");
+        if (!abandonada(id)) fijarEtiquetas(db, id, sugerencias, "ia");
       } catch (causa) {
         console.error(`No se pudo etiquetar la prenda ${id}`, causa);
       }
@@ -225,11 +171,18 @@ export function abrirCloset({ carpeta, duenoId, fotografo, etiquetador }: Opcion
     ).run(estado, catalogo, error, id, duenoId);
   }
 
+  async function procesarHastaTerminar(id: string, archivoOriginal: string): Promise<void> {
+    await procesar(id, archivoOriginal);
+    // Un borrado la interrumpe. Si ese borrado falla, la prenda sigue ahí y hay que retomarla.
+    await borrando.get(id)?.catch(() => {});
+    if (!cerrado && buscar(id)?.estado === "procesando") encolar(id, archivoOriginal);
+  }
+
   // Las fotos se procesan de una en una. Lo que quede a medias al cerrar se retoma al abrir.
   let cola = Promise.resolve();
   function encolar(id: string, archivoOriginal: string): void {
     cola = cola
-      .then(() => (cerrado ? undefined : procesar(id, archivoOriginal)))
+      .then(() => (cerrado ? undefined : procesarHastaTerminar(id, archivoOriginal)))
       .catch((causa) => console.error(`No se pudo guardar el estado de la prenda ${id}`, causa));
   }
 
@@ -240,6 +193,13 @@ export function abrirCloset({ carpeta, duenoId, fotografo, etiquetador }: Opcion
     .prepare("SELECT id, foto_original FROM prendas WHERE dueno_id = ? AND estado = 'procesando' ORDER BY creada_en")
     .all(duenoId) as unknown as Pick<Fila, "id" | "foto_original">[];
   for (const { id, foto_original } of pendientes) encolar(id, foto_original);
+
+  async function eliminar(id: string): Promise<void> {
+    await escritura;
+    // Primero los archivos: si algo falla, la prenda sigue ahí y se puede volver a borrar.
+    await rm(join(carpetaFotos, id), { recursive: true, force: true });
+    db.prepare("DELETE FROM prendas WHERE id = ? AND dueno_id = ?").run(id, duenoId);
+  }
 
   return {
     async agregar(bytes) {
@@ -279,21 +239,15 @@ export function abrirCloset({ carpeta, duenoId, fotografo, etiquetador }: Opcion
 
     corregir(id, cambios) {
       if (!buscar(id)) return null;
-      fijar(id, cambios, "dueno");
+      fijarEtiquetas(db, id, cambios, "dueno");
       return aPrenda(buscar(id)!);
     },
 
     async borrar(id) {
       if (!buscar(id)) return false;
-      borrando.add(id);
-      try {
-        await escritura;
-        // Primero los archivos: si algo falla, la prenda sigue ahí y se puede volver a borrar.
-        await rm(join(carpetaFotos, id), { recursive: true, force: true });
-        db.prepare("DELETE FROM prendas WHERE id = ? AND dueno_id = ?").run(id, duenoId);
-      } finally {
-        borrando.delete(id);
-      }
+      const enCurso = borrando.get(id) ?? eliminar(id).finally(() => borrando.delete(id));
+      borrando.set(id, enCurso);
+      await enCurso;
       return true;
     },
 

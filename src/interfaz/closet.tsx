@@ -5,7 +5,7 @@ import type { PrendaJson } from "@/api/contrato";
 import { DetalleAbierto } from "./detalle";
 import { abrirPrenda, direccionDe } from "./prenda-abierta";
 import { diaDeSubida, estaIncompleta, nombreDe } from "./textos";
-import { useCloset } from "./use-closet";
+import { fotoDe, useCloset } from "./use-closet";
 
 export function Closet() {
   const closet = useCloset();
@@ -95,7 +95,7 @@ function Prenda({ prenda }: { prenda: PrendaJson }) {
     <li className="prenda" data-estado={prenda.estado}>
       <a href={direccionDe(prenda.id)} onClick={abrir}>
         <img
-          src={prenda.fotos.catalogo ?? prenda.fotos.original}
+          src={fotoDe(prenda)}
           alt={`${nombreDe(prenda)}, subida el ${diaDeSubida(prenda)}`}
           loading="lazy"
           decoding="async"

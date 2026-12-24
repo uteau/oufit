@@ -83,17 +83,16 @@ test("no se corrige una prenda que no existe", async () => {
 });
 
 test("distingue las etiquetas que sugirió la IA de las que fijó el dueño", async () => {
-  let sugerir = () => {};
-  const enPausa = new Promise<void>((r) => (sugerir = r));
+  const pausa = Promise.withResolvers<void>();
   const { api } = await levantarApi({
     etiquetador: {
-      sugerir: async () => (await enPausa, { tipo: "abrigo", color: "negro", temporadas: ["invierno"] }),
+      sugerir: async () => (await pausa.promise, { tipo: "abrigo", color: "negro", temporadas: ["invierno"] }),
     },
   });
   const { id } = await (await subir(api, await fotoJpg())).json();
   // El dueño se adelanta a la IA: su color gana.
   await corregir(api, id, { color: "gris" });
-  sugerir();
+  pausa.resolve();
 
   const { etiquetas } = await esperarEstado(api, id, "lista");
 
@@ -107,4 +106,20 @@ test("distingue las etiquetas que sugirió la IA de las que fijó el dueño", as
     valor: "abrigo",
     origen: "dueno",
   });
+});
+
+test("si el dueño quitó todas las temporadas, la IA no las vuelve a poner", async () => {
+  const pausa = Promise.withResolvers<void>();
+  const { api } = await levantarApi({
+    etiquetador: { sugerir: async () => (await pausa.promise, { temporadas: ["verano"] }) },
+  });
+  const { id } = await (await subir(api, await fotoJpg())).json();
+  await corregir(api, id, { temporadas: ["invierno"] });
+  await corregir(api, id, { temporadas: [] });
+  pausa.resolve();
+
+  expect((await esperarEstado(api, id, "lista")).etiquetas.temporadas).toBeNull();
+
+  const { etiquetas } = await (await corregir(api, id, { temporadas: ["otoño"] })).json();
+  expect(etiquetas.temporadas).toEqual({ valor: ["otoño"], origen: "dueno" });
 });

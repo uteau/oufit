@@ -22,5 +22,9 @@ export function cerrarPrenda(): void {
   window.history.replaceState(null, "", parametros.size ? `?${parametros}` : pathname);
 }
 
+/** Para comprobarlo al terminar una espera, cuando el dueño ya pudo ir a otra parte. */
+export const estaAbierta = (id: string) =>
+  new URLSearchParams(window.location.search).get(PARAMETRO) === id;
+
 /** El identificador de la prenda abierta, o null. */
 export const usePrendaAbierta = () => useSearchParams().get(PARAMETRO);

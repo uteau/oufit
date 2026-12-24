@@ -178,3 +178,91 @@ test("si no se puede guardar una etiqueta, lo dice y muestra la que sigue guarda
   await expect(detalle).toBeHidden();
   await expect(page.getByText("1 prenda")).toBeVisible();
 });
+
+test("una prenda que ya se borró en otro dispositivo sale de la pantalla al borrarla", async ({
+  page,
+  app,
+}) => {
+  await page.goto(app.url);
+  await elegir(page, await foto(40, 30).toBuffer());
+  await expect(page.getByText("Faltan etiquetas")).toBeVisible();
+  await page.getByRole("link", { name: /^Prenda/ }).click();
+  const id = new URL(page.url()).searchParams.get("prenda");
+  expect((await page.request.delete(`${app.url}/api/prendas/${id}`)).status()).toBe(204);
+
+  await page.getByRole("button", { name: "Borrar" }).click();
+  await page.getByRole("button", { name: "Sí, borrar" }).click();
+
+  await expect(page.getByRole("dialog")).toBeHidden();
+  await expect(page.getByText("Tu clóset está vacío")).toBeVisible();
+});
+
+test("marcar una temporada conserva las que se guardaron desde otro dispositivo", async ({
+  page,
+  app,
+}) => {
+  await page.goto(app.url);
+  await elegir(page, await foto(40, 30).toBuffer());
+  await expect(page.getByText("Faltan etiquetas")).toBeVisible();
+  await page.getByRole("link", { name: /^Prenda/ }).click();
+  const id = new URL(page.url()).searchParams.get("prenda");
+  await page.request.patch(`${app.url}/api/prendas/${id}/etiquetas`, {
+    data: { temporadas: ["verano"] },
+  });
+
+  const detalle = page.getByRole("dialog");
+  await detalle.getByLabel("Invierno").check();
+
+  await expect(detalle.getByLabel("Verano")).toBeChecked();
+  await expect(detalle.getByLabel("Invierno")).toBeChecked();
+  const guardada = await (await page.request.get(`${app.url}/api/prendas/${id}`)).json();
+  expect(guardada.etiquetas.temporadas.valor).toEqual(["verano", "invierno"]);
+});
+
+test("salir del detalle durante un borrado no cierra otra prenda ni oculta el fallo", async ({
+  page,
+  app,
+}) => {
+  await page.goto(app.url);
+  const prendas = page.getByRole("link");
+  for (const cuantas of [1, 2]) {
+    await elegir(page, await foto(40, 30).toBuffer());
+    await expect(prendas).toHaveCount(cuantas);
+  }
+  const detalle = page.getByRole("dialog");
+  const borrarYSalir = async () => {
+    await prendas.first().click();
+    await page.getByRole("button", { name: "Borrar" }).click();
+    await page.getByRole("button", { name: "Sí, borrar" }).click();
+    await page.goBack();
+    await expect(detalle).toBeHidden();
+  };
+
+  // El primer borrado no llega a la app; el segundo sí. Los dos responden tarde.
+  let responder = Promise.withResolvers<void>();
+  await page.route("**/api/prendas/*", async (ruta) => {
+    if (ruta.request().method() !== "DELETE") return ruta.continue();
+    await responder.promise;
+    await ruta.abort();
+  });
+  await borrarYSalir();
+  responder.resolve();
+  await expect(page.getByText(/No pudimos borrar la prenda/)).toBeVisible();
+
+  await page.unroute("**/api/prendas/*");
+  responder = Promise.withResolvers<void>();
+  await page.route("**/api/prendas/*", async (ruta) => {
+    if (ruta.request().method() === "DELETE") await responder.promise;
+    await ruta.continue();
+  });
+  await borrarYSalir();
+  await prendas.last().click();
+  await expect(detalle).toBeVisible();
+  const abierta = page.url();
+  responder.resolve();
+  await expect(page.getByText("1 prenda", { exact: true })).toBeAttached();
+  // Da tiempo a que un cierre equivocado llegue a verse.
+  await page.waitForTimeout(300);
+  await expect(detalle).toBeVisible();
+  expect(page.url()).toBe(abierta);
+});

@@ -1,10 +1,11 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
-import type { CambiosDeEtiquetas } from "@/closet/etiquetas";
+import { conCambios, type CambiosDeEtiquetas, type Etiquetas } from "@/closet/etiquetas";
 import {
   MENSAJE_PESO, PESO_MAXIMO, type ErrorJson, type ListaJson, type PrendaJson,
 } from "@/api/contrato";
+import { estaAbierta } from "./prenda-abierta";
 
 const SIN_CONEXION =
   "No pudimos conectar con oufit. Revisa que la computadora esté encendida y en el mismo wifi.";
@@ -12,34 +13,34 @@ const FALLO_DEL_SERVIDOR = "Algo falló en oufit. Inténtalo de nuevo.";
 const CADA_CUANTO_CONSULTAR = 1000;
 
 /** La API respondió con un error; su mensaje se puede mostrar tal cual. */
-class ErrorDeApi extends Error {}
+class ErrorDeApi extends Error {
+  constructor(mensaje: string, readonly estado: number) {
+    super(mensaje);
+  }
+}
 
 async function pedirApi<T>(ruta: string, init?: RequestInit): Promise<T> {
   const respuesta = await fetch(ruta, init);
   if (respuesta.status === 204) return undefined as T;
   if (respuesta.ok) return (await respuesta.json()) as T;
   const cuerpo = (await respuesta.json().catch(() => null)) as ErrorJson | null;
-  throw new ErrorDeApi(cuerpo?.error ?? FALLO_DEL_SERVIDOR);
+  throw new ErrorDeApi(cuerpo?.error ?? FALLO_DEL_SERVIDOR, respuesta.status);
 }
 
 const mensajeDe = (causa: unknown) => (causa instanceof ErrorDeApi ? causa.message : SIN_CONEXION);
 
 export type UsoDelCloset = ReturnType<typeof useCloset>;
 
-/** Cómo se verá la prenda cuando se guarden los cambios que el dueño acaba de hacer. */
-function conCambios(prenda: PrendaJson, cambios: CambiosDeEtiquetas | undefined): PrendaJson {
-  if (!cambios) return prenda;
-  const fijadas = Object.entries(cambios).map(([campo, valor]) => [
-    campo,
-    valor.length > 0 ? { valor, origen: "dueno" } : null,
-  ]);
-  return { ...prenda, etiquetas: { ...prenda.etiquetas, ...Object.fromEntries(fijadas) } };
-}
+/** Un cambio puede depender de las etiquetas que la prenda tenga al guardarlo. */
+export type Correccion = CambiosDeEtiquetas | ((actuales: Etiquetas) => CambiosDeEtiquetas);
+
+/** La foto que representa a la prenda: la original, mientras no haya otra mejor. */
+export const fotoDe = ({ fotos }: PrendaJson) => fotos.catalogo ?? fotos.original;
 
 /** Las prendas del clóset, al día mientras alguna se procesa. */
 export function useCloset() {
   // Lo último que confirmó el servidor.
-  const [confirmadas, setPrendas] = useState<PrendaJson[] | null>(null);
+  const [confirmadas, setConfirmadas] = useState<PrendaJson[] | null>(null);
   const [subiendo, setSubiendo] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [errorDePrenda, setErrorDePrenda] = useState<{ id: string; mensaje: string } | null>(null);
@@ -52,7 +53,7 @@ export function useCloset() {
   const cargar = useCallback(async () => {
     const versionPedida = ++version.current;
     const lista = await pedirApi<ListaJson>("/api/prendas", { cache: "no-store" });
-    if (versionPedida === version.current) setPrendas(lista.prendas);
+    if (versionPedida === version.current) setConfirmadas(lista.prendas);
   }, []);
 
   const abrir = useCallback(
@@ -67,7 +68,10 @@ export function useCloset() {
     void abrir();
   }
 
-  const prendas = confirmadas?.map((p) => conCambios(p, cambios[p.id])) ?? null;
+  const prendas = confirmadas?.map((p) => ({
+    ...p,
+    etiquetas: conCambios(p.etiquetas, cambios[p.id] ?? {}),
+  })) ?? null;
 
   const hayPendientes = prendas?.some((p) => p.estado === "procesando") ?? false;
   useEffect(() => {
@@ -98,7 +102,7 @@ export function useCloset() {
       cuerpo.set("foto", foto);
       const nueva = await pedirApi<PrendaJson>("/api/prendas", { method: "POST", body: cuerpo });
       version.current++;
-      setPrendas((actuales) => [nueva, ...(actuales ?? []).filter((p) => p.id !== nueva.id)]);
+      setConfirmadas((actuales) => [nueva, ...(actuales ?? []).filter((p) => p.id !== nueva.id)]);
     } catch (causa) {
       setError(mensajeDe(causa));
     } finally {
@@ -106,40 +110,63 @@ export function useCloset() {
     }
   }
 
-  /** Los cambios se guardan en el orden en que se hicieron. */
-  function corregir(id: string, nuevos: CambiosDeEtiquetas) {
+  /** El fallo se ve en el detalle de la prenda o, si el dueño ya salió de ahí, en el clóset. */
+  function avisarDelFallo(id: string, queFallo: string, causa: unknown) {
+    const mensaje = mensajeDe(causa);
+    if (estaAbierta(id)) setErrorDePrenda({ id, mensaje });
+    else setError(`${queFallo} ${mensaje}`);
+  }
+
+  function olvidarFallos() {
+    setError(null);
     setErrorDePrenda(null);
+  }
+
+  /** Los cambios se guardan en el orden en que se hicieron. */
+  function corregir(id: string, correccion: Correccion) {
+    const prenda = prendas?.find((p) => p.id === id);
+    if (!prenda) return;
+    olvidarFallos();
+    const nuevos = typeof correccion === "function" ? correccion(prenda.etiquetas) : correccion;
     setCambios((actuales) => ({ ...actuales, [id]: { ...actuales[id], ...nuevos } }));
     const { current: guardando } = guardado;
     guardando.pendientes++;
     guardando.cola = guardando.cola.then(async () => {
       try {
+        // Otro dispositivo pudo cambiarlas: se parte de lo que el servidor tiene ahora.
+        const porGuardar =
+          typeof correccion === "function"
+            ? correccion((await pedirApi<PrendaJson>(`/api/prendas/${id}`)).etiquetas)
+            : correccion;
         const corregida = await pedirApi<PrendaJson>(`/api/prendas/${id}/etiquetas`, {
           method: "PATCH",
           headers: { "Content-Type": "application/json" },
-          body: JSON.stringify(nuevos),
+          body: JSON.stringify(porGuardar),
         });
         version.current++;
-        setPrendas((actuales) => actuales?.map((p) => (p.id === id ? corregida : p)) ?? null);
+        setConfirmadas((actuales) => actuales?.map((p) => (p.id === id ? corregida : p)) ?? null);
       } catch (causa) {
-        setErrorDePrenda({ id, mensaje: mensajeDe(causa) });
+        avisarDelFallo(id, "No pudimos guardar las etiquetas.", causa);
       }
       // Lo que no se pudo guardar vuelve a verse como lo tiene el servidor.
       if (--guardando.pendientes === 0) setCambios({});
     });
   }
 
-  /** Dice si la prenda se borró. */
+  /** Dice si la prenda ya no está. */
   async function borrar(id: string): Promise<boolean> {
-    setErrorDePrenda(null);
+    olvidarFallos();
     try {
       await pedirApi(`/api/prendas/${id}`, { method: "DELETE" });
     } catch (causa) {
-      setErrorDePrenda({ id, mensaje: mensajeDe(causa) });
-      return false;
+      // Si ya no existe, no hay nada que borrar: se quita de la pantalla igual.
+      if (!(causa instanceof ErrorDeApi && causa.estado === 404)) {
+        avisarDelFallo(id, "No pudimos borrar la prenda.", causa);
+        return false;
+      }
     }
     version.current++;
-    setPrendas((actuales) => actuales?.filter((p) => p.id !== id) ?? null);
+    setConfirmadas((actuales) => actuales?.filter((p) => p.id !== id) ?? null);
     return true;
   }
 

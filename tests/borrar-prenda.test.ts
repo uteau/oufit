@@ -1,4 +1,4 @@
-import { readdir } from "node:fs/promises";
+import { chmod, readdir } from "node:fs/promises";
 import { join } from "node:path";
 import { expect, test } from "vitest";
 import {
@@ -26,26 +26,50 @@ test("borrar una prenda la elimina con todas sus fotos y deja las demás", async
 });
 
 test("borrar una prenda que se está procesando no deja archivos ni frena a las demás", async () => {
-  let empezar = () => {};
-  const empezo = new Promise<void>((r) => (empezar = r));
-  let terminar = () => {};
-  const enPausa = new Promise<void>((r) => (terminar = r));
+  const inicio = Promise.withResolvers<void>();
+  const pausa = Promise.withResolvers<void>();
   const { api, carpeta } = await levantarApi({
-    fotografo: { fotografiar: async (foto) => (empezar(), await enPausa, foto) },
+    fotografo: { fotografiar: async (foto) => (inicio.resolve(), await pausa.promise, foto) },
   });
   const { id: enCurso } = await (await subir(api, await fotoJpg())).json();
   const { id: enEspera } = await (await subir(api, await fotoJpg())).json();
-  await empezo;
+  await inicio.promise;
 
   expect((await borrar(api, enCurso)).status).toBe(204);
   expect((await borrar(api, enEspera)).status).toBe(204);
-  terminar();
+  pausa.resolve();
   // Las fotos van de una en una: cuando esta termina, las borradas ya pasaron.
   const { id: siguiente } = await (await subir(api, await fotoJpg())).json();
   await esperarEstado(api, siguiente, "lista");
 
   expect((await listar(api)).map((p) => p.id)).toEqual([siguiente]);
   expect(await readdir(join(carpeta, "fotos"))).toEqual([siguiente]);
+});
+
+test("si el borrado falla mientras se procesa, la prenda termina de procesarse", async () => {
+  const inicio = Promise.withResolvers<void>();
+  const primera = Promise.withResolvers<void>();
+  const segunda = Promise.withResolvers<void>();
+  const pausas = [primera, segunda];
+  const { api, carpeta } = await levantarApi({
+    fotografo: {
+      fotografiar: async (foto) => (inicio.resolve(), await pausas.shift()?.promise, foto),
+    },
+  });
+  const { id } = await (await subir(api, await fotoJpg())).json();
+  await inicio.promise;
+  const suCarpeta = join(carpeta, "fotos", id);
+  // Sin permiso de escritura, sus archivos no se pueden eliminar.
+  await chmod(suCarpeta, 0o500);
+
+  const borrado = borrar(api, id);
+  primera.resolve();
+  expect((await borrado).status).toBe(500);
+  await chmod(suCarpeta, 0o700);
+  segunda.resolve();
+
+  expect((await esperarEstado(api, id, "lista")).fotos.catalogo).not.toBeNull();
+  expect((await borrar(api, id)).status).toBe(204);
 });
 
 test("no se borra ni se corrige una prenda de otro dueño", async () => {
