@@ -130,7 +130,7 @@ test("si después se corrige el tipo de una prenda, sigue en sus oufits", async 
   expect((await cambiarPieza(api, oufit.id, 0, id)).status).toBe(200);
 });
 
-test("se ofrecen primero las preseleccionadas y después el resto de ese tipo", async () => {
+test("se ofrecen primero las candidatas y después el resto de ese tipo", async () => {
   const carpeta = await carpetaTemporal();
   await prendaCon((await levantarApi({ carpeta, duenoId: "ana" })).api, BLAZER);
   const { estilista, comparaciones } = estilistaQueVe([BLAZER, GAFAS, { ...GAFAS, clase: "jockey" }]);
@@ -150,15 +150,15 @@ test("se ofrecen primero las preseleccionadas y después el resto de ese tipo", 
   const opciones = async (pieza: number) => {
     const respuesta = await verOpciones(api, id, pieza);
     expect(respuesta.status).toBe(200);
-    const { preseleccionadas, resto } = await respuesta.json();
+    const { candidatas, resto } = await respuesta.json();
     const ids = (prendas: PrendaJson[]) => prendas.map((prenda) => prenda.id);
-    return { preseleccionadas: ids(preseleccionadas), resto: ids(resto) };
+    return { candidatas: ids(candidatas), resto: ids(resto) };
   };
 
-  expect(await opciones(0)).toEqual({ preseleccionadas: [blazer, chaqueta], resto: [nueva, impermeable] });
+  expect(await opciones(0)).toEqual({ candidatas: [blazer, chaqueta], resto: [nueva, impermeable] });
   // La que ocupa la pieza sale; la que está en otra, no, porque no se puede repetir.
-  expect(await opciones(1)).toEqual({ preseleccionadas: [gafas], resto: [] });
-  expect(await opciones(2)).toEqual({ preseleccionadas: [], resto: [] });
+  expect(await opciones(1)).toEqual({ candidatas: [gafas], resto: [] });
+  expect(await opciones(2)).toEqual({ candidatas: [], resto: [] });
   expect(comparaciones).toHaveLength(1);
 
   for (const [oufit, pieza] of [[id, 3], ["no-existe", 0]] as const)

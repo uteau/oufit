@@ -1,6 +1,8 @@
-import { etiquetadorVacio, type Etiquetador } from "./etiquetador";
+import { EtiquetadorAgotado, etiquetadorVacio, type Etiquetador } from "./etiquetador";
 import { CAMPOS, CLASES, VALORES, type Sugerencias } from "./etiquetas";
-import { comoParte, conectarConGemini, NO_SE_SABE, unoDe, type OpcionesDeGemini } from "./gemini";
+import {
+  comoParte, conectarConGemini, FalloDeGemini, NO_SE_SABE, unoDe, type OpcionesDeGemini,
+} from "./gemini";
 
 const LADO_MAXIMO = 1024;
 
@@ -31,11 +33,16 @@ const ESQUEMA = {
 /** Sin key, o con un modelo que no es gratuito, no sugiere nada ni llama a Google. */
 export function crearEtiquetadorDeGemini(opciones: OpcionesDeGemini): Etiquetador {
   const gemini = conectarConGemini(opciones, "Sin sugerencias de la IA");
-  if (!gemini) return etiquetadorVacio;
+  if (typeof gemini === "string") return etiquetadorVacio;
   return {
     async sugerir(foto) {
       const partes = [await comoParte(foto, LADO_MAXIMO), { text: INSTRUCCIONES }];
-      return (await gemini.preguntar(partes, ESQUEMA, "etiquetas")) as Sugerencias;
+      try {
+        return (await gemini.preguntar(partes, ESQUEMA, "etiquetas")) as Sugerencias;
+      } catch (causa) {
+        if (!(causa instanceof FalloDeGemini && causa.sinServicio)) throw causa;
+        throw new EtiquetadorAgotado(causa.message, { cause: causa });
+      }
     },
   };
 }

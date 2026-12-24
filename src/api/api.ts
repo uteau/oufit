@@ -2,8 +2,10 @@ import { PrendaOcupada, type Closet, type CualFoto, type Prenda } from "@/closet
 import { EtiquetaNoAdmitida, leerCambios } from "@/closet/etiquetas";
 import { leerFiltros } from "@/closet/filtros";
 import { FotoNoAdmitida, reducir, TIPOS_DE_FOTO, type Foto } from "@/closet/foto";
+import { MODELOS_GRATUITOS, type Impedimento } from "@/closet/gemini";
 import {
-  CambiosPorSustituir, OufitGuardado, OufitSinTerminar, PrendaNoAdmitida, SinEstilista, type Oufit,
+  CambiosPorSustituir, OufitGuardado, OufitPorDescartar, OufitSinTerminar, PrendaNoAdmitida, SinEstilista,
+  type Oufit,
 } from "@/closet/oufits";
 import { describirVista, diferenciaCon, loQueFalta } from "@/closet/redaccion";
 import {
@@ -17,7 +19,27 @@ const MARGEN_DEL_FORMULARIO = 64 * 1024;
 
 const NO_ESTA = "No encontramos esa prenda.";
 const OUFIT_NO_ESTA = "No encontramos ese oufit.";
-const SIN_KEY = "Recrear una inspo necesita una key de Gemini. El README explica cómo activarla.";
+
+const SIGUE_IGUAL = "Tu clóset funciona igual mientras tanto.";
+
+/** `error` es para quien intenta recrear; lo demás, para la sección. */
+const IMPEDIMENTOS: Record<Impedimento, { titulo: string; texto: string; error: string }> = {
+  sin_key: {
+    titulo: "Falta una key de Gemini",
+    texto: `Recrear una inspo la necesita. Es gratuita: créala en aistudio.google.com/apikey, escríbela en LLM_API_KEY, en el archivo .env de la computadora, y reinicia oufit. El README explica cada paso. ${SIGUE_IGUAL}`,
+    error: "Recrear una inspo necesita una key de Gemini. El README explica cómo activarla.",
+  },
+  key_mal_copiada: {
+    titulo: "La key de Gemini no sirve",
+    texto: `Tiene caracteres que no son de una key. Cópiala otra vez en LLM_API_KEY, en el archivo .env de la computadora, y reinicia oufit. ${SIGUE_IGUAL}`,
+    error: "La key de Gemini está mal copiada. Revisa LLM_API_KEY en el archivo .env de la computadora y reinicia oufit.",
+  },
+  modelo_no_admitido: {
+    titulo: "El modelo de Gemini no sirve",
+    texto: `LLM_MODELO, en el archivo .env de la computadora, debe estar vacío o ser uno de estos: ${MODELOS_GRATUITOS.join(", ")}. Cámbialo y reinicia oufit. ${SIGUE_IGUAL}`,
+    error: "oufit no admite ese modelo de Gemini. Revisa LLM_MODELO en el archivo .env de la computadora y reinicia oufit.",
+  },
+};
 
 export type Api = (peticion: Request) => Promise<Response>;
 
@@ -29,6 +51,12 @@ const YA_GUARDADO = "Ese oufit ya está guardado. Bórralo desde tus oufits.";
 
 const HAY_CAMBIOS =
   "Cambiaste prendas de este oufit a mano, y reintentar las sustituye. Pulsa otra vez para confirmarlo.";
+
+const HAY_SIN_GUARDAR =
+  "Tienes un oufit sin guardar. Guárdalo o descártalo antes de recrear otra inspo.";
+
+/** `?descartar=<id>` al recrear una inspo: el oufit sin guardar que se acepta perder. */
+const DESCARTAR = "descartar";
 
 /** `?sustituir=cambios` al reintentar un oufit: acepta perder las prendas elegidas a mano. */
 const SUSTITUIR = "sustituir";
@@ -194,9 +222,12 @@ export function crearApi(closet: Closet): Api {
   }
 
   function verOufits() {
+    const { impedimento } = closet.oufits;
     const sinGuardar = closet.oufits.sinGuardar();
     return Response.json({
-      sePuedeRecrear: closet.oufits.sePuedeRecrear,
+      impedimento: impedimento && {
+        titulo: IMPEDIMENTOS[impedimento].titulo, texto: IMPEDIMENTOS[impedimento].texto,
+      },
       sinGuardar: sinGuardar && oufitAJson(sinGuardar),
       guardados: closet.oufits.guardados().map(oufitAJson),
     } satisfies OufitsJson);
@@ -222,7 +253,7 @@ export function crearApi(closet: Closet): Api {
     const opciones = closet.oufits.opciones(id, posicion);
     if (!opciones) return error(404, OUFIT_NO_ESTA);
     return Response.json({
-      preseleccionadas: opciones.preseleccionadas.map(aJson),
+      candidatas: opciones.candidatas.map(aJson),
       resto: opciones.resto.map(aJson),
     } satisfies OpcionesJson);
   }
@@ -282,7 +313,7 @@ export function crearApi(closet: Closet): Api {
       if (!id && metodo === "GET") return verOufits();
       if (!id && metodo === "POST")
         return recibirFoto(peticion, 201, async (bytes) =>
-          oufitAJson(await closet.oufits.recrear(bytes)),
+          oufitAJson(await closet.oufits.recrear(bytes, searchParams.get(DESCARTAR))),
         );
       if (id && !parte && metodo === "GET") return consultarOufit(id);
       if (id && !parte && metodo === "DELETE")
@@ -314,8 +345,9 @@ export function crearApi(closet: Closet): Api {
       if (causa instanceof PrendaOcupada) return error(409, OCUPADA);
       if (causa instanceof OufitSinTerminar) return error(409, SIN_TERMINAR);
       if (causa instanceof CambiosPorSustituir) return error(409, HAY_CAMBIOS);
+      if (causa instanceof OufitPorDescartar) return error(409, HAY_SIN_GUARDAR);
       if (causa instanceof OufitGuardado) return error(409, YA_GUARDADO);
-      if (causa instanceof SinEstilista) return error(503, SIN_KEY);
+      if (causa instanceof SinEstilista) return error(503, IMPEDIMENTOS[causa.impedimento].error);
       console.error("Fallo inesperado en la API", causa);
       return error(500, "Algo falló en oufit. Inténtalo de nuevo.");
     }

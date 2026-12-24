@@ -94,3 +94,35 @@ test("si no se puede reintentar, lo dice; y si se cambió en otro dispositivo, p
   await expect(oufit).toContainText("Chaqueta en vez de blazer");
   await expect(oufit.getByText(SIN_COMPARAR)).toHaveCount(0);
 });
+
+test("si el reintento falla con el oufit ya cerrado, se avisa en la lista y no al volver a abrirlo", async ({ page, app }) => {
+  await recrearSinLeer(page, app.url);
+  await page.getByRole("button", { name: "Reintentar" }).click();
+  await expect(page.getByText(SIN_COMPARAR)).toBeVisible();
+  await page.getByRole("button", { name: "Guardar" }).click();
+  const enlace = page.getByRole("link", { name: /^Oufit del/ });
+  await enlace.click();
+  const guardado = page.getByRole("dialog", { name: /^Oufit del/ });
+  const pausa = Promise.withResolvers<void>();
+  await page.route("**/reintento*", async (ruta) => {
+    await pausa.promise;
+    await ruta.abort();
+  });
+  await guardado.getByRole("button", { name: "Reintentar" }).click();
+  await guardado.getByRole("button", { name: "Volver a tus oufits" }).click();
+  await expect(guardado).toBeHidden();
+  pausa.resolve();
+  await expect(page.getByText("No pudimos reintentar el oufit. No pudimos conectar")).toBeInViewport();
+
+  await enlace.click();
+  await expect(guardado.getByRole("button", { name: "Reintentar" })).toBeVisible();
+  await expect(page.getByText("No pudimos conectar")).toHaveCount(0);
+
+  // Un aviso que ya se leyó tampoco espera a la próxima vez.
+  await guardado.getByRole("button", { name: "Reintentar" }).click();
+  await expect(guardado.getByText("No pudimos conectar")).toBeVisible();
+  await guardado.getByRole("button", { name: "Volver a tus oufits" }).click();
+  await enlace.click();
+  await expect(guardado.getByRole("button", { name: "Reintentar" })).toBeVisible();
+  await expect(page.getByText("No pudimos conectar")).toHaveCount(0);
+});

@@ -4,7 +4,7 @@ import { expect, test, vi } from "vitest";
 import { FalloDelEstilista, type Estilista } from "@/closet/estilista";
 import type { CambiosDeEtiquetas } from "@/closet/etiquetas";
 import { FalloDelFotografo } from "@/closet/fotografo";
-import { borrar, carpetaTemporal, corregir, esperarOufit, esperarSugerencias, estilistaQueVe, fotoGif, fotoJpg, inspos,
+import { borrar, carpetaTemporal, corregir, descartar, esperarOufit, esperarSugerencias, estilistaQueVe, fotoGif, fotoJpg, inspos,
   levantarApi, listar, pedir, prendaCon, recrear, reemplazar, subir, subirInspo, verOufit, verOufits, type AComparar } from "./ayudas";
 
 const BLAZER = { tipo: "abrigo", clase: "blazer", color: "negro", estampado: "liso" };
@@ -173,7 +173,7 @@ test("sin candidatas, también con el clóset vacío, no se comparan fotos y tod
 
   const vacio = await recrear(api);
   await prendaCon(api, { tipo: "vestido", clase: "vestido" });
-  const conOtraRopa = await recrear(api);
+  const conOtraRopa = await recrear(api, vacio.id);
 
   for (const { estado, piezas } of [vacio, conOtraRopa]) {
     expect(estado).toBe("listo");
@@ -207,13 +207,13 @@ test.each<[string, CambiosDeEtiquetas, string | null]>([
   expect((await verOufit(api, oufit.id)).piezas[0]!.diferencia).toBe("chaqueta en vez de blazer");
 });
 
-test("si no se reconoce ropa, el oufit queda en error y sugiere otra foto", async () => {
+test("si no se reconoce ropa, el oufit queda en error y sugiere otra foto u otro recorte", async () => {
   vi.spyOn(console, "error").mockImplementation(() => {});
   const { estilista, comparaciones } = estilistaQueVe([{ tipo: "desconocido" }]);
   const { api } = await levantarApi({ estilista });
   expect(await recrear(api)).toMatchObject({
     estado: "error",
-    error: "No reconocimos ropa en esta foto. Prueba con otra donde el conjunto se vea mejor.",
+    error: "No reconocimos ropa en esta foto. Prueba con otra foto o con otro recorte.",
     piezas: [],
   });
   expect(comparaciones).toEqual([]);
@@ -250,7 +250,9 @@ test("una inspo no admitida recibe los mismos mensajes que una prenda y no borra
 
 test("sin key no se puede recrear y se explica, y las prendas siguen igual", async () => {
   const { api } = await levantarApi();
-  expect(await verOufits(api)).toEqual({ sePuedeRecrear: false, sinGuardar: null, guardados: [] });
+  expect(await verOufits(api)).toMatchObject({
+    impedimento: { titulo: "Falta una key de Gemini" }, sinGuardar: null, guardados: [],
+  });
   const respuesta = await subirInspo(api, await fotoJpg());
   expect(respuesta.status).toBe(503);
   expect((await respuesta.json()).error).toContain("necesita una key de Gemini");
@@ -305,26 +307,48 @@ test("borrar una prenda de un oufit terminado deja un hueco que lo dice", async 
   ]);
 });
 
-test("empezar otra recreación borra el oufit sin guardar y su inspo, aunque no hubiera terminado", async () => {
+test("recrear otra inspo no borra el oufit sin guardar hasta que el dueño acepta perder ese", async () => {
+  const { api, carpeta } = await levantarApi({ estilista: estilistaQueVe([BLAZER]).estilista });
+  const primero = await recrear(api);
+
+  // Se creó en otro dispositivo y aquí no se sabía, o se aceptó perder uno que ya no es el que hay.
+  for (const descartar of [undefined, "", "otro"]) {
+    const respuesta = await subirInspo(api, await fotoJpg(), descartar);
+    expect(respuesta.status).toBe(409);
+    expect((await respuesta.json()).error).toBe(
+      "Tienes un oufit sin guardar. Guárdalo o descártalo antes de recrear otra inspo.",
+    );
+  }
+  expect((await verOufits(api)).sinGuardar).toEqual(primero);
+  expect(await inspos(carpeta)).toHaveLength(1);
+
+  const segundo = await recrear(api, primero.id);
+  expect((await verOufits(api)).sinGuardar).toEqual(segundo);
+  expect((await pedir(api, primero.inspo)).status).toBe(404);
+  expect(await inspos(carpeta)).toHaveLength(1);
+  // Lo que se aceptó perder ya no está: no hay nada más que preguntar.
+  await descartar(api, segundo.id);
+  expect((await subirInspo(api, await fotoJpg(), segundo.id)).status).toBe(201);
+});
+
+test("con dos dispositivos a la vez, solo uno sustituye al oufit sin guardar, aunque se esté recreando", async () => {
   const { estilista, inicio, seguir } = comparacionEnPausa();
   const { api, carpeta } = await levantarApi({ estilista });
   await prendaCon(api, { tipo: "abrigo" });
   const primero = await (await subirInspo(api, await fotoJpg())).json();
   await inicio;
 
-  // Dos dispositivos a la vez: solo queda la última en guardarse.
-  const nuevos = await Promise.all(
-    [0, 1].map(async () => (await subirInspo(api, await fotoJpg())).json()),
+  const respuestas = await Promise.all(
+    [0, 1].map(async () => subirInspo(api, await fotoJpg(), primero.id)),
   );
   seguir();
-  const queda = (await verOufits(api)).sinGuardar!;
-  const oufit = await esperarOufit(api, queda.id);
 
+  expect(new Set(respuestas.map(({ status }) => status))).toEqual(new Set([201, 409]));
+  const nuevo = await respuestas.find(({ status }) => status === 201)!.json();
+  const oufit = await esperarOufit(api, nuevo.id);
   expect(oufit.estado).toBe("listo");
-  const borrados = [primero, ...nuevos].filter(({ id }) => id !== queda.id);
-  expect(borrados).toHaveLength(2);
-  for (const { id, inspo } of borrados)
-    for (const ruta of [`/api/oufits/${id}`, inspo]) expect((await pedir(api, ruta)).status).toBe(404);
+  for (const ruta of [`/api/oufits/${primero.id}`, primero.inspo])
+    expect((await pedir(api, ruta)).status).toBe(404);
   expect((await verOufits(api)).sinGuardar).toEqual(oufit);
   expect(await inspos(carpeta)).toHaveLength(1);
 });
@@ -340,8 +364,8 @@ test("si la recreación se abandona antes de comparar, no se gasta la segunda pe
     },
   });
   await prendaCon(api, { tipo: "abrigo" });
-  await subirInspo(api, await fotoJpg());
-  await recrear(api);
+  const { id } = await (await subirInspo(api, await fotoJpg())).json();
+  await recrear(api, id);
   pausa.resolve();
   await new Promise((r) => setTimeout(r, 50));
   expect(comparaciones).toHaveLength(1);

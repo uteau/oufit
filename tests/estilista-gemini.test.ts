@@ -3,7 +3,7 @@ import { expect, test } from "vitest";
 import { crearEstilistaDeGemini } from "@/closet/estilista-gemini";
 import type { OpcionesDeGemini } from "@/closet/gemini";
 import {
-  esperarOufit, levantarApi, prendaCon, recrear, reintentar, subirInspo, verOufits, type OufitJson,
+  esperarOufit, fotoJpg, levantarApi, prendaCon, recrear, reintentar, subirInspo, verOufits, type OufitJson,
 } from "./ayudas";
 import { conRespuesta, geminiDeMentira, registrar, type Respuesta } from "./gemini-de-mentira";
 
@@ -155,13 +155,19 @@ test.each<[string, Respuesta, RegExp]>([
   expect(recibidas[2]!.cuerpo).toEqual(recibidas[1]!.cuerpo);
 });
 
-test.each<[string, OpcionesDeGemini]>([
-  ["sin key", { key: "" }],
-  ["con una key mal copiada", { key: "key-ñandú" }],
-  ["con un modelo que no es gratuito", { key: KEY, modelo: "gemini-3.1-pro-preview" }],
-])("%s no se puede recrear, y el registro lo explica", async (_, opciones) => {
+test.each<[string, OpcionesDeGemini, string, RegExp, RegExp]>([
+  ["sin key", { key: "" }, "Falta una key de Gemini", /LLM_API_KEY/, /necesita una key de Gemini/],
+  ["con una key mal copiada", { key: "key-ñandú" }, "La key de Gemini no sirve", /LLM_API_KEY/, /mal copiada/],
+  ["con un modelo que no es gratuito", { key: KEY, modelo: "gemini-3.1-pro-preview" },
+    "El modelo de Gemini no sirve", /LLM_MODELO.*gemini-3\.5-flash-lite/, /modelo/],
+])("%s no se puede recrear, y la sección y el registro dicen la causa", async (_, opciones, titulo, texto, error) => {
   const { api, registro } = await conPrendas(opciones);
-  expect((await verOufits(api)).sePuedeRecrear).toBe(false);
+  const { impedimento } = await verOufits(api);
+  expect(impedimento).toEqual({ titulo, texto: expect.stringMatching(texto) });
+  const respuesta = await subirInspo(api, await fotoJpg());
+  expect(respuesta.status).toBe(503);
+  const { error: mensaje } = await respuesta.json();
+  expect(mensaje).toMatch(error);
   expect(registro()).toMatch(/No se pueden recrear inspos: LLM_(API_KEY|MODELO)/);
-  expect(registro()).not.toMatch(/ñandú/);
+  expect(registro() + mensaje + JSON.stringify(impedimento)).not.toMatch(/ñandú|key-secreta|3\.1-pro/);
 });

@@ -7,6 +7,7 @@ import { coincide } from "@/closet/filtros";
 import { BotonDeFoto } from "./boton-de-foto";
 import { CompletarEtiquetas } from "./completar-etiquetas";
 import { DetalleAbierto } from "./detalle";
+import { pideOtraPestana } from "./direccion";
 import { FiltrosActivos, HojaDeFiltros } from "./filtros";
 import {
   abrirHojaDeFiltros, filtrosPuestos, quitarFiltros, useFiltros, useHojaDeFiltros,
@@ -230,8 +231,7 @@ function Prenda({ prenda }: { prenda: PrendaJson }) {
   const pie = pieDe(prenda);
 
   function abrir(evento: MouseEvent) {
-    // Deja que el navegador abra otra pestaña si así se lo piden.
-    if (evento.ctrlKey || evento.metaKey || evento.shiftKey) return;
+    if (pideOtraPestana(evento)) return;
     evento.preventDefault();
     abrirPrenda(prenda.id);
   }

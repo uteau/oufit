@@ -38,7 +38,7 @@ La foto de catálogo aparece sin esperar a la IA; las sugerencias llegan despué
 
 Las sugerencias aparecen con borde punteado en el detalle de la prenda. Al tocar una opción, la etiqueta pasa a ser tuya y la IA ya no la cambia. Las clases dependen del tipo: al cambiarlo, la clase que ya no corresponde se quita. Al elegir una clase, su tipo también pasa a ser tuyo. Si las sugerencias no llegan, la terminal donde corre la app dice por qué. Para desactivarlo, deja `LLM_API_KEY` vacía y reinicia.
 
-Las prendas que ya tenías no se envían solas. Si a alguna le faltan etiquetas, el clóset muestra "Completar etiquetas": dice cuántas fotos enviará a Google y espera tu confirmación. Cada foto gasta una petición de tu cuota. Solo llena los campos vacíos, y no los que vaciaste tú. Si Gemini falla con alguna, puedes repetirlo.
+Las prendas que ya tenías no se envían solas. Si a alguna le faltan etiquetas, el clóset muestra "Completar etiquetas": dice cuántas fotos enviará a Google y espera tu confirmación. Cada foto gasta una petición de tu cuota. Solo llena los campos vacíos, y no los que vaciaste tú. Si Gemini falla con alguna, puedes repetirlo. Si se alcanza el límite de uso o la key no sirve, oufit deja de enviar las que faltan.
 
 "Volver a procesar" también pide sugerencias, pero rehace la foto de catálogo y sustituye las sugerencias anteriores; lo que elegiste tú se conserva.
 
@@ -51,7 +51,7 @@ En la sección "Oufits", elige la foto de un conjunto que te guste. Ajusta el ma
 - La inspo recortada, reducida y sin los datos del celular, como el lugar donde se tomó. Si se ven caras dentro del marco, también se envían: mejor déjalas fuera.
 - Las fotos de catálogo de las prendas que podrían servir: hasta 6 por cada pieza del conjunto, también las que ya tenías guardadas.
 
-Son como máximo dos peticiones, con la misma key, el mismo modelo y las mismas condiciones que las sugerencias de etiquetas: con el plan gratuito, Google puede usar las fotos para mejorar sus productos y puede verlas una persona. Sin key, esta sección explica que falta y lo demás funciona igual.
+Son como máximo dos peticiones, con la misma key, el mismo modelo y las mismas condiciones que las sugerencias de etiquetas: con el plan gratuito, Google puede usar las fotos para mejorar sus productos y puede verlas una persona. Si falta la key, o la key o el modelo no sirven, esta sección dice cuál es la causa y lo demás funciona igual.
 
 Solo participan las prendas con foto de catálogo y tipo; el oufit dice cuántas quedaron fuera. Cuantas más etiquetas tengan, mejor sale: sin la clase, por ejemplo, un short puede ocupar el lugar de un pantalón.
 
@@ -59,7 +59,7 @@ Si Gemini falla, oufit dice por qué y ofrece "Reintentar", que usa la inspo ya 
 
 Toca una prenda o un hueco para elegir otra del mismo tipo, o para quitar la que hay. No gasta cuota: las diferencias se calculan en tu computadora. En un oufit guardado, el cambio queda al momento. Si borras una prenda de tu clóset, sus oufits se conservan con un hueco en su lugar; antes de borrarla, la app dice en cuántos está.
 
-El oufit es temporal hasta que pulsas "Guardar": si no, se borra con su inspo al descartarlo, al recrear otra o al volver a abrir la app. Los guardados quedan en la sección "Oufits", también sin key. Borrar uno borra su inspo y no toca tus prendas; si cambias la foto de una prenda, sus oufits muestran la nueva.
+El oufit es temporal hasta que pulsas "Guardar": si no, se borra con su inspo al descartarlo, al recrear otra o al volver a abrir la app. Antes de descartarlo o de recrear otra, la app te pregunta. Los guardados quedan en la sección "Oufits", también sin key. Borrar uno borra su inspo y no toca tus prendas; si cambias la foto de una prenda, sus oufits muestran la nueva.
 
 ## Abrirla desde el celular
 

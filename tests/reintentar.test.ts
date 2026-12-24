@@ -276,7 +276,7 @@ test("subir otra inspo mientras se reintenta deja solo la nueva", async () => {
   const { id } = await recrear(api);
   await reintentar(api, id);
   await inicio;
-  const nueva = await (await subirInspo(api, await fotoJpg())).json();
+  const nueva = await (await subirInspo(api, await fotoJpg(), id)).json();
   seguir();
   expect((await esperarOufit(api, nueva.id)).estado).toBe("listo");
   expect((await reintentar(api, id)).status).toBe(404);

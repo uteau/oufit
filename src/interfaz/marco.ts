@@ -73,7 +73,9 @@ export async function recortar(imagen: HTMLImageElement, marco: Marco): Promise<
   pincel.imageSmoothingQuality = "high";
   pincel.drawImage(imagen, x, y, ancho, alto, 0, 0, lienzo.width, lienzo.height);
 
-  const recorte = await new Promise<Blob | null>((listo) => lienzo.toBlob(listo, "image/jpeg", 0.9));
-  if (!recorte) throw new Error("El navegador no pudo crear el recorte");
+  // `toBlob` espera a que el navegador esté desocupado, y Chrome a veces tarda así casi 7 segundos.
+  const direccion = lienzo.toDataURL("image/jpeg", 0.9);
+  if (!direccion.startsWith("data:image/jpeg")) throw new Error("El navegador no pudo crear el recorte");
+  const recorte = await (await fetch(direccion)).blob();
   return new File([recorte], "inspo.jpg", { type: recorte.type });
 }

@@ -73,12 +73,14 @@ export function crearEstilistaDeGemini(opciones: OpcionesDeGemini): Estilista {
     { limiteMs: LIMITE_MS, ...opciones },
     "No se pueden recrear inspos",
   );
-  if (!gemini) return estilistaVacio;
+  if (typeof gemini === "string") return { ...estilistaVacio, impedimento: gemini };
+
+  const conexion = gemini;
 
   /** La lista con ese nombre en la respuesta. */
   async function preguntar(partes: Parte[], esquema: object, lista: string) {
     try {
-      return leerLista(await gemini!.preguntar(partes, esquema, lista), lista);
+      return leerLista(await conexion.preguntar(partes, esquema, lista), lista);
     } catch (causa) {
       if (!(causa instanceof FalloDeGemini)) throw causa;
       throw new FalloDelEstilista(causa.message, { cause: causa });
@@ -86,7 +88,7 @@ export function crearEstilistaDeGemini(opciones: OpcionesDeGemini): Estilista {
   }
 
   return {
-    disponible: true,
+    impedimento: null,
 
     async describir(inspo) {
       const partes = [await comoParte(inspo, LADO_DE_INSPO), { text: DESCRIBIR }];

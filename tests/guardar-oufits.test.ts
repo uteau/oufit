@@ -131,7 +131,10 @@ test("los guardados siguen al reiniciar la app, también sin key, con su inspo, 
 
   const { api } = await levantarApi({ carpeta: antes.carpeta });
 
-  expect(await verOufits(api)).toEqual({ sePuedeRecrear: false, sinGuardar: null, guardados: [oufit] });
+  expect(await verOufits(api)).toEqual({
+    impedimento: { titulo: "Falta una key de Gemini", texto: expect.any(String) },
+    sinGuardar: null, guardados: [oufit],
+  });
   expect(await verOufit(api, oufit.id)).toEqual(oufit);
   expect(oufit.piezas).toMatchObject([
     { diferencia: "chaqueta en vez de blazer", hueco: null },

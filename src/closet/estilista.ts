@@ -1,5 +1,6 @@
 import type { Sugerencias, ValorDe } from "./etiquetas";
 import type { Foto } from "./foto";
+import type { Impedimento } from "./gemini";
 
 /** Lo que se ve de una pieza en la inspo. Lo que no se distingue es null. */
 export interface Vista {
@@ -30,8 +31,8 @@ export interface Eleccion {
  * `FalloDelEstilista` cuando puede explicarle el problema al dueño. Sus errores no llevan secretos.
  */
 export interface Estilista {
-  /** Si puede recrear. Sin key, no. */
-  disponible: boolean;
+  /** Por qué no puede recrear, o null si puede. */
+  impedimento: Impedimento | null;
   /** Las piezas que se ven en la inspo. */
   describir(inspo: Foto): Promise<Sugerencias[]>;
   comparar(comparacion: Comparacion): Promise<Eleccion[]>;
@@ -46,7 +47,7 @@ const noDisponible = async () => {
 
 /** Para usar oufit sin IA: no se puede recrear, y lo demás funciona igual. */
 export const estilistaVacio: Estilista = {
-  disponible: false,
+  impedimento: "sin_key",
   describir: noDisponible,
   comparar: noDisponible,
 };

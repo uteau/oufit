@@ -4,7 +4,7 @@ import { mkdir, readdir, readFile, rm, writeFile } from "node:fs/promises";
 import { basename, extname, join, parse } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import type { Estilista } from "./estilista";
-import type { Etiquetador } from "./etiquetador";
+import { EtiquetadorAgotado, type Etiquetador } from "./etiquetador";
 import { comprobarClase, soloAdmitidas, type CambiosDeEtiquetas, type Etiquetas } from "./etiquetas";
 import {
   camposPorLlenar, COLUMNA_ETIQUETAS, crearTablaDeEtiquetas, fijarEtiquetas, leerEtiquetas,
@@ -252,6 +252,16 @@ export function abrirCloset({
     if (porEtiquetar) encolarEtiquetado(id);
   }
 
+  /** Las prendas que esperaban turno quedan como estaban, y se pueden volver a pedir. */
+  function dejarDeCompletar({ message }: EtiquetadorAgotado): void {
+    if (cerrado) return;
+    console.error(`Se dejó de completar etiquetas. ${message}`);
+    db.prepare("UPDATE prendas SET por_etiquetar = 0 WHERE dueno_id = ? AND por_etiquetar = ?").run(
+      duenoId,
+      COMPLETAR,
+    );
+  }
+
   /** Las etiquetas son opcionales: si el Etiquetador falla, la prenda se queda sin sugerencias. */
   async function etiquetar(id: string): Promise<void> {
     if (abandonada(id)) return;
@@ -277,6 +287,8 @@ export function abrirCloset({
         fijarEtiquetas(db, id, admitidas, "ia", { soloLoVacio: pedido === COMPLETAR });
       }
     } catch (causa) {
+      // También si esta prenda ya no espera la respuesta: con las demás pasaría lo mismo.
+      if (pedido === COMPLETAR && causa instanceof EtiquetadorAgotado) dejarDeCompletar(causa);
       if (!vigente()) return;
       console.error(`No se pudo etiquetar la prenda ${id}`, causa);
     }

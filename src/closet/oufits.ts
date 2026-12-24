@@ -6,7 +6,9 @@ import type { DatabaseSync } from "node:sqlite";
 import type { Prenda } from "./closet";
 import { FalloDelEstilista, type Eleccion, type Estilista, type Vista } from "./estilista";
 import { reconocerFoto, type Foto, type FormatoDeFoto } from "./foto";
-import { leerVistas, preseleccionar, puedeOcupar, seParece } from "./parecido";
+import type { Impedimento } from "./gemini";
+import { buscarCandidatas, leerVistas, puedeOcupar, seParece } from "./parecido";
+import { enTransaccion } from "./transaccion";
 
 export type EstadoDeOufit = "recreando" | "listo" | "error";
 
@@ -42,14 +44,18 @@ export interface Oufit {
 
 /** Las prendas que pueden ocupar una pieza, sin las que ya están en otra del mismo oufit. */
 export interface Opciones {
-  /** Las que se preseleccionaron al recrear, de la más parecida a la menos. */
-  preseleccionadas: Prenda[];
+  /** Las que se buscaron al recrear, de la más parecida a la menos. */
+  candidatas: Prenda[];
   /** Las demás de ese tipo, de la más reciente a la más antigua. */
   resto: Prenda[];
 }
 
-/** Falta el Estilista: no hay key. */
-export class SinEstilista extends Error {}
+/** El Estilista no puede recrear. */
+export class SinEstilista extends Error {
+  constructor(readonly impedimento: Impedimento) {
+    super(impedimento);
+  }
+}
 
 /** Aún se recrea o falló: no hay un oufit que guardar. */
 export class OufitSinTerminar extends Error {}
@@ -60,18 +66,22 @@ export class PrendaNoAdmitida extends Error {}
 /** Descartar es solo para los que no se guardaron. */
 export class OufitGuardado extends Error {}
 
+/** Recrear otra inspo borraría un oufit sin guardar que el dueño no ha aceptado perder. */
+export class OufitPorDescartar extends Error {}
+
 /** Reintentar cambiaría prendas que el dueño eligió a mano, y no lo ha aceptado. */
 export class CambiosPorSustituir extends Error {}
 
 export interface Oufits {
-  /** Si hay un Estilista para recrear. */
-  sePuedeRecrear: boolean;
+  /** Por qué no se puede recrear, o null si se puede. */
+  impedimento: Impedimento | null;
   /**
    * Guarda la inspo y vuelve enseguida; el resto sigue en segundo plano. Sustituye al oufit sin
-   * guardar que hubiera, aunque se esté recreando.
-   * Lanza `SinEstilista`, o `FotoNoAdmitida` si los bytes no son una foto admitida.
+   * guardar, aunque se esté recreando, solo si es `descartar`: el que el dueño aceptó perder.
+   * Lanza `SinEstilista`, `FotoNoAdmitida` si los bytes no son una foto admitida, u
+   * `OufitPorDescartar` si hay otro sin guardar, quizá de otro dispositivo.
    */
-  recrear(bytes: Uint8Array<ArrayBuffer>): Promise<Oufit>;
+  recrear(bytes: Uint8Array<ArrayBuffer>, descartar: string | null): Promise<Oufit>;
   consultar(id: string): Oufit | null;
   /** El último que se recreó, si aún no se guarda. Desaparece al volver a abrir el clóset. */
   sinGuardar(): Oufit | null;
@@ -134,7 +144,7 @@ interface Fila {
 type FilaDePieza = Vista & { posicion: number; prenda_id: string | null; hueco: MotivoDeHueco | null };
 
 const SIN_ROPA =
-  "No reconocimos ropa en esta foto. Prueba con otra donde el conjunto se vea mejor.";
+  "No reconocimos ropa en esta foto. Prueba con otra foto o con otro recorte.";
 const FALLO_SIN_EXPLICAR = "No pudimos recrear esta inspo. Prueba de nuevo.";
 const FALLO_AL_COMPARAR = "Algo falló en oufit.";
 
@@ -175,7 +185,7 @@ function crearTablas(db: DatabaseSync): void {
       PRIMARY KEY (oufit_id, posicion),
       CHECK (prenda_id IS NULL OR hueco IS NULL)
     ) STRICT;
-    -- Las prendas preseleccionadas para cada pieza, de la más parecida a la menos.
+    -- Las prendas que se ofrecen para cada pieza, de la más parecida a la menos.
     CREATE TABLE IF NOT EXISTS candidatas (
       oufit_id TEXT NOT NULL,
       posicion INTEGER NOT NULL,
@@ -232,17 +242,6 @@ export function crearOufits({
     "UPDATE oufits SET estado = 'listo' WHERE dueno_id = ? AND guardado = 1 AND estado = 'recreando'",
   ).run(duenoId);
 
-  function enTransaccion(cambiar: () => void): void {
-    db.exec("BEGIN IMMEDIATE");
-    try {
-      cambiar();
-      db.exec("COMMIT");
-    } catch (causa) {
-      db.exec("ROLLBACK");
-      throw causa;
-    }
-  }
-
   const leerInspo = async ({ inspo }: Fila): Promise<Foto> => ({
     bytes: new Uint8Array(await readFile(join(carpetaInspos, inspo))),
     formato: extname(inspo).slice(1) as FormatoDeFoto,
@@ -290,7 +289,7 @@ export function crearOufits({
     const piezas = vistas.map((vista, posicion) => ({
       posicion,
       vista,
-      candidatas: preseleccionar(vista, participan).map((prenda) => prenda.id),
+      candidatas: buscarCandidatas(vista, participan).map((prenda) => prenda.id),
     }));
     const ponerPieza = db.prepare(
       "INSERT INTO piezas (oufit_id, posicion, tipo, clase, color, estampado, hueco) VALUES (?, ?, ?, ?, ?, ?, 'sin_parecidas') ON CONFLICT DO NOTHING",
@@ -298,7 +297,7 @@ export function crearOufits({
     const ponerCandidata = db.prepare(
       "INSERT INTO candidatas (oufit_id, posicion, orden, prenda_id) VALUES (?, ?, ?, ?)",
     );
-    enTransaccion(() => {
+    enTransaccion(db, () => {
       db.prepare("UPDATE oufits SET sin_foto = ?, sin_tipo = ? WHERE id = ?").run(
         todas.length - conFoto.length,
         conFoto.length - participan.length,
@@ -357,7 +356,7 @@ export function crearOufits({
     const ocupar = db.prepare(
       "UPDATE piezas SET prenda_id = ?, hueco = NULL WHERE oufit_id = ? AND posicion = ?",
     );
-    enTransaccion(() => {
+    enTransaccion(db, () => {
       vaciar.run(id);
       for (const [i, { posicion, vista, candidatas }] of piezas.entries()) {
         const elegida = elecciones.find(({ pieza }) => pieza === i)?.prenda;
@@ -389,7 +388,7 @@ export function crearOufits({
   async function trabajar(id: string): Promise<void> {
     const antes = buscar(id)!;
     // Un oufit que ya estaba armado se conserva como estaba, salvo que ahora sí se compare.
-    const yaArmado = antes.sin_comparar !== null;
+    const yaArmado = seArmoSinComparar(antes);
     try {
       const inspo = await leerInspo(antes);
       if (!sigue(id)) return;
@@ -458,17 +457,17 @@ export function crearOufits({
     const pieza = piezas[posicion];
     if (!pieza) return null;
     const enOtra = new Set(piezas.map((otra) => otra !== pieza && otra.prenda?.id));
-    // Una preseleccionada pudo borrarse o cambiar de tipo desde entonces.
+    // Una candidata pudo borrarse o cambiar de tipo desde entonces.
     const sirven = prendas
       .listar()
       .filter((prenda) => prenda.etiquetas.tipo?.valor === pieza.vista.tipo && !enOtra.has(prenda.id));
-    const candidatas = db
+    const ids = db
       .prepare("SELECT prenda_id FROM candidatas WHERE oufit_id = ? AND posicion = ? ORDER BY orden")
       .all(id, posicion)
       .map(({ prenda_id }) => prenda_id);
     return {
-      preseleccionadas: candidatas.flatMap((una) => sirven.filter((prenda) => prenda.id === una)),
-      resto: sirven.filter((prenda) => !candidatas.includes(prenda.id)),
+      candidatas: ids.flatMap((una) => sirven.filter((prenda) => prenda.id === una)),
+      resto: sirven.filter((prenda) => !ids.includes(prenda.id)),
     };
   }
 
@@ -496,8 +495,10 @@ export function crearOufits({
     return aOufit(fila);
   }
 
-  async function crear({ bytes, formato }: Foto): Promise<Oufit> {
-    for (const fila of filasSinGuardar()) await eliminar(fila);
+  async function crear({ bytes, formato }: Foto, descartar: string | null): Promise<Oufit> {
+    const porDescartar = filasSinGuardar();
+    if (porDescartar.some((fila) => fila.id !== descartar)) throw new OufitPorDescartar();
+    for (const fila of porDescartar) await eliminar(fila);
     const id = randomUUID();
     const inspo = `${id}.${formato}`;
     // La fila va antes que el archivo: si la app se cierra aquí, al abrirla se borran los dos.
@@ -519,9 +520,9 @@ export function crearOufits({
   function reintentar(id: string, sustituir: boolean): Oufit | null {
     const fila = buscar(id);
     if (!fila) return null;
-    const falto = fila.estado === "error" || (fila.estado === "listo" && fila.sin_comparar !== null);
+    const falto = fila.estado === "error" || (fila.estado === "listo" && seArmoSinComparar(fila));
     if (!falto) return aOufit(fila);
-    if (!estilista.disponible) throw new SinEstilista();
+    if (estilista.impedimento) throw new SinEstilista(estilista.impedimento);
     if (!sustituir && cambiadoAMano(id)) throw new CambiosPorSustituir();
     db.prepare("UPDATE oufits SET estado = 'recreando', error = NULL WHERE id = ?").run(id);
     empezarATrabajar(id);
@@ -529,12 +530,12 @@ export function crearOufits({
   }
 
   return {
-    sePuedeRecrear: estilista.disponible,
+    impedimento: estilista.impedimento,
 
-    async recrear(bytes) {
-      if (!estilista.disponible) throw new SinEstilista();
+    async recrear(bytes, descartar) {
+      if (estilista.impedimento) throw new SinEstilista(estilista.impedimento);
       const inspo = await reconocerFoto(bytes);
-      return enCola(() => crear(inspo));
+      return enCola(() => crear(inspo, descartar));
     },
 
     consultar(id) {
@@ -591,6 +592,12 @@ interface OfrecidaAPieza {
   vista: Vista;
   candidatas: string[];
 }
+
+/**
+ * Si ya tiene prendas, elegidas por sus etiquetas. Lo dice que haya un motivo guardado, que se
+ * conserva mientras se reintenta.
+ */
+const seArmoSinComparar = ({ sin_comparar }: Fila) => sin_comparar !== null;
 
 /** Lo que se le dice al dueño de un fallo. Solo el Estilista sabe explicar los suyos. */
 const motivoDe = (causa: unknown, siNoSeExplica: string) =>

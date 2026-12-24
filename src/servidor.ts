@@ -59,7 +59,7 @@ function elegirEstilista(): Estilista {
       throw new FalloDelEstilista(mensaje);
     };
     return {
-      disponible: true,
+      impedimento: null,
       async describir() {
         await new Promise((r) => setTimeout(r, 1500));
         fallarUnaVez("describir", "Se alcanzó el límite de uso de Gemini (429).");

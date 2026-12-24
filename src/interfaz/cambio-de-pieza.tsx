@@ -62,9 +62,9 @@ export function CambioDePieza({
         )}
         {opciones && (
           <>
-            {grupo("Las más parecidas", opciones.preseleccionadas)}
-            {grupo(`${opciones.preseleccionadas.length > 0 ? "Otras" : "Prendas"} de tipo ${vista.tipo}`, opciones.resto)}
-            {opciones.preseleccionadas.length + opciones.resto.length === 0 && (
+            {grupo("Las más parecidas", opciones.candidatas)}
+            {grupo(`${opciones.candidatas.length > 0 ? "Otras" : "Prendas"} de tipo ${vista.tipo}`, opciones.resto)}
+            {opciones.candidatas.length + opciones.resto.length === 0 && (
               <p>No tienes otra prenda de tipo {vista.tipo} para poner aquí.</p>
             )}
           </>

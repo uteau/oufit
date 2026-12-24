@@ -109,7 +109,7 @@ test.describe("con key", () => {
     // Sin key también se ven: solo falta poder recrear otra.
     await page.route("**/api/oufits", async (ruta) => {
       const respuesta = await ruta.fetch();
-      await ruta.fulfill({ response: respuesta, json: { ...(await respuesta.json()), sePuedeRecrear: false } });
+      await ruta.fulfill({ response: respuesta, json: { ...(await respuesta.json()), impedimento: { titulo: "Falta una key de Gemini", texto: "" } } });
     });
     await page.reload();
     await expect(abierto.getByAltText("La inspo")).toBeVisible();
@@ -187,6 +187,149 @@ test.describe("con key", () => {
     // Sin nada que perder, salir no pregunta.
     await page.goBack();
     await expect(page.getByText("Tu clóset está vacío")).toBeVisible();
+  });
+
+  const recorte = (page: Page) => page.getByRole("dialog", { name: "Recorta tu inspo" });
+  const descarte = (page: Page) => page.getByRole("dialog", { name: "¿Descartar este oufit?" });
+  const sinGuardar = async (page: Page, url: string) =>
+    (await (await page.request.get(`${url}/api/oufits`)).json()).sinGuardar?.id as string | undefined;
+
+  /** Como lo haría otro dispositivo, que sí sabe qué oufit sustituye. */
+  async function recrearEnOtro(page: Page, url: string) {
+    const respuesta = await page.request.post(
+      `${url}/api/oufits?descartar=${await sinGuardar(page, url)}`,
+      { multipart: { foto: { name: "inspo.jpg", mimeType: "image/jpeg", buffer: await foto("#3aa") } } },
+    );
+    expect(respuesta.status()).toBe(201);
+  }
+
+  test("recrear otra inspo pregunta antes de borrar el oufit sin guardar, y cancelar conserva también el recorte", async ({ page, app }) => {
+    await page.goto(`${app.url}/?seccion=oufits`);
+    await recrear(page);
+    const primero = await sinGuardar(page, app.url);
+    let subidas = 0;
+    page.on("request", (r) => {
+      if (r.method() === "POST") subidas++;
+    });
+    const boton = recorte(page).getByRole("button", { name: "Recrear" });
+    const borde = page.getByRole("slider", { name: "Borde izquierdo" });
+    await elegir(page);
+    await borde.focus();
+    await page.keyboard.press("PageUp");
+    await boton.click();
+    await expect(descarte(page).getByRole("button", { name: "Cancelar" })).toBeFocused();
+    await page.keyboard.press("Enter");
+    await expect(descarte(page)).toBeHidden();
+    await expect(boton).toBeFocused();
+    await expect(borde).toHaveAttribute("aria-valuetext", "10 % desde la izquierda");
+
+    // "Atrás" cierra el recorte, y con él la pregunta: el siguiente empieza sin ella.
+    await boton.click();
+    await expect(descarte(page)).toBeVisible();
+    await page.goBack();
+    await expect(page.getByRole("dialog")).toHaveCount(0);
+    await expect(page.getByRole("article", { name: "Tu oufit" })).toBeVisible();
+    await elegir(page);
+    await expect(boton).toBeEnabled();
+    await expect(descarte(page)).toBeHidden();
+    expect(subidas).toBe(0);
+    expect(await sinGuardar(page, app.url)).toBe(primero);
+
+    await boton.click();
+    await descarte(page).getByRole("button", { name: "Sí, descartar" }).click();
+    await expect(page.getByRole("heading", { name: "Tu inspo" })).toBeFocused();
+    const segundo = await sinGuardar(page, app.url);
+    expect(segundo).not.toBe(primero);
+    // También mientras se recrea.
+    await elegir(page);
+    await boton.click();
+    await descarte(page).getByRole("button", { name: "Sí, descartar" }).click();
+    await expect(recorte(page)).toBeHidden();
+    await expect(page.getByText("piezas, con tu ropa")).toBeVisible();
+    expect(await sinGuardar(page, app.url)).not.toBe(segundo);
+    expect(subidas).toBe(2);
+  });
+
+  test("si el oufit sin guardar es de otro dispositivo, también pregunta antes, por el que haya en ese momento", async ({ page, app }) => {
+    await page.goto(`${app.url}/?seccion=oufits`);
+    await expect(page.getByRole("heading", { name: "Recrea una inspo" })).toBeVisible();
+    await recrearEnOtro(page, app.url);
+    const boton = recorte(page).getByRole("button", { name: "Recrear" });
+    await elegir(page);
+    await boton.click();
+    await expect(descarte(page)).toBeVisible();
+    await descarte(page).getByRole("button", { name: "Cancelar" }).click();
+    await expect(boton).toBeFocused();
+
+    // Mientras decide, el otro dispositivo recrea una más: aceptar perder una no vale para esa.
+    await boton.click();
+    await expect(descarte(page)).toBeVisible();
+    await recrearEnOtro(page, app.url);
+    const nuevo = await sinGuardar(page, app.url);
+    await descarte(page).getByRole("button", { name: "Sí, descartar" }).click();
+    await expect(descarte(page).getByRole("button", { name: "Cancelar" })).toBeFocused();
+    expect(await sinGuardar(page, app.url)).toBe(nuevo);
+    await descarte(page).getByRole("button", { name: "Sí, descartar" }).click();
+    await expect(recorte(page)).toBeHidden();
+    await expect(page.getByText("piezas, con tu ropa")).toBeVisible();
+    expect(await sinGuardar(page, app.url)).not.toBe(nuevo);
+  });
+
+  test("si falla la subida, el recorte sigue ahí para repetirla", async ({ page, app }) => {
+    await page.goto(`${app.url}/?seccion=oufits`);
+    await page.route("**/api/oufits", (ruta) =>
+      ruta.request().method() === "POST" ? ruta.abort() : ruta.continue(),
+    );
+    await elegir(page);
+    const boton = recorte(page).getByRole("button", { name: "Recrear" });
+    await boton.click();
+    await expect(recorte(page).getByText("No pudimos conectar con oufit")).toBeInViewport();
+    await expect(boton).toBeFocused();
+    await page.unroute("**/api/oufits");
+    await boton.click();
+    await expect(page.getByRole("heading", { name: "Tu inspo" })).toBeFocused();
+    await expect(page.getByText("No pudimos conectar con oufit")).toHaveCount(0);
+  });
+
+  test("cerrar la pregunta mientras se descarta no cierra lo que se abra después", async ({ page, app }) => {
+    await page.goto(app.url);
+    await irAOufits(page);
+    await recrear(page);
+    const pausa = Promise.withResolvers<void>();
+    await page.route("**/api/oufits/*", async (ruta) => {
+      await pausa.promise;
+      await ruta.continue();
+    });
+    await page.goBack();
+    await descarte(page).getByRole("button", { name: "Sí, descartar" }).click();
+    await page.keyboard.press("Escape");
+    await expect(descarte(page)).toBeHidden();
+    await elegir(page);
+    await expect(recorte(page)).toBeVisible();
+    const respuesta = page.waitForResponse((r) => r.request().method() === "DELETE");
+    pausa.resolve();
+    await respuesta;
+    await page.waitForTimeout(300);
+    await expect(recorte(page)).toBeVisible();
+    await recorte(page).getByRole("button", { name: "Recrear" }).click();
+    await expect(page.getByText("piezas, con tu ropa")).toBeVisible();
+  });
+
+  test("si no se puede guardar porque cambió en otro dispositivo, lo dice y muestra cómo está ahora", async ({ page, app }) => {
+    await page.goto(app.url);
+    await elegir(page);
+    await expect(page.getByRole("link", { name: /^Abrigo, subida el/ })).toBeVisible();
+    await irAOufits(page);
+    await expect(page.getByRole("heading", { name: "Recrea una inspo" })).toBeVisible();
+    await recrear(page);
+    const id = await sinGuardar(page, app.url);
+    await page.request.put(`${app.url}/api/oufits/${id}/piezas/0`, { data: { prenda: null } });
+    await page.route("**/guardado", (ruta) =>
+      ruta.fulfill({ status: 409, json: { error: "Este oufit aún no está listo para guardarlo." } }),
+    );
+    await page.getByRole("button", { name: "Guardar" }).click();
+    await expect(page.getByText("aún no está listo")).toBeInViewport();
+    await expect(page.getByRole("article")).toContainText("Quitaste esta prenda");
   });
 
   test("si otro dispositivo guardó o descartó el oufit, aquí se ve cómo quedó", async ({ page, app }) => {

@@ -1,20 +1,14 @@
 "use client";
 
-import { useSearchParams } from "next/navigation";
 import { useEffect, useRef, useState, type CSSProperties, type PointerEvent } from "react";
 import { BotonDeFoto } from "./boton-de-foto";
-import { abrirEncima, cerrarEncima } from "./direccion";
 import { FOTO_ENTERA, mover, recortar, type Lado, type Marco, type Medidas } from "./marco";
+import { abrirRecorte, cerrarRecorte, estaElRecorteAbierto, useRecorteAbierto } from "./recorte-abierto";
 import { useDialogo } from "./use-dialogo";
-
-const PARAMETRO = "recorte";
-
-const cerrarRecorte = () => cerrarEncima(PARAMETRO);
-const estaAbierto = () => new URLSearchParams(window.location.search).has(PARAMETRO);
 
 /** La foto que se está recortando, o null. Está en la dirección para que "atrás" la cierre. */
 export function useRecorte() {
-  const abierto = useSearchParams().has(PARAMETRO);
+  const abierto = useRecorteAbierto();
   const [foto, setFoto] = useState<File | null>(null);
 
   // Al recargar, la foto se pierde y la dirección no.
@@ -26,10 +20,10 @@ export function useRecorte() {
   /** También sirve para cambiar la foto que se está recortando. */
   const abrir = (nueva: File) => {
     setFoto(nueva);
-    if (!estaAbierto()) abrirEncima(PARAMETRO, "inspo");
+    if (!estaElRecorteAbierto()) abrirRecorte();
   };
   const cerrar = () => {
-    if (estaAbierto()) cerrarRecorte();
+    if (estaElRecorteAbierto()) cerrarRecorte();
   };
   return { foto: abierto ? foto : null, abrir, cerrar };
 }
@@ -40,11 +34,17 @@ interface PropsRecorte {
   alElegirOtra: (foto: File) => void;
   /** El navegador no pudo abrir la foto. */
   alNoAbrir: () => void;
+  /** Cerrarlo le toca a él, cuando la foto se haya subido: si falla, el recorte sigue ahí. */
   alRecrear: (recorte: File) => void;
+  subiendo: boolean;
+  /** Por qué no se pudo subir. */
+  error: string | null;
 }
 
 /** El dueño ajusta el marco, o no, y envía solo lo que quedó dentro. */
-export function Recorte({ foto, alCerrar, alElegirOtra, alNoAbrir, alRecrear }: PropsRecorte) {
+export function Recorte({
+  foto, alCerrar, alElegirOtra, alNoAbrir, alRecrear, subiendo, error,
+}: PropsRecorte) {
   const cancelado = useRef(false);
   const imagen = useRef<HTMLImageElement>(null);
   const [medidas, setMedidas] = useState<(Medidas & { foto: File }) | null>(null);
@@ -53,6 +53,7 @@ export function Recorte({ foto, alCerrar, alElegirOtra, alNoAbrir, alRecrear }: 
   const [fallo, setFallo] = useState(false);
   const dialogo = useDialogo(cancelar);
   const lista = medidas?.foto === foto;
+  const ocupado = recortando || subiendo;
 
   useEffect(() => {
     const direccion = URL.createObjectURL(foto);
@@ -71,12 +72,12 @@ export function Recorte({ foto, alCerrar, alElegirOtra, alNoAbrir, alRecrear }: 
     try {
       const recorte = await recortar(imagen.current!, marco);
       // Mientras se recortaba, el dueño pudo cancelar: entonces no se envía nada.
-      if (cancelado.current || !estaAbierto()) return;
-      alCerrar();
+      if (cancelado.current || !estaElRecorteAbierto()) return;
       alRecrear(recorte);
     } catch (causa) {
       console.error("No se pudo recortar la inspo", causa);
       setFallo(true);
+    } finally {
       setRecortando(false);
     }
   }
@@ -108,7 +109,10 @@ export function Recorte({ foto, alCerrar, alElegirOtra, alNoAbrir, alRecrear }: 
       </div>
       <footer className="barra">
         <p role="alert" className="error">
-          {fallo && "No pudimos recortar esta foto. Prueba con otra."}
+          {fallo ? "No pudimos recortar esta foto. Prueba con otra." : error}
+        </p>
+        <p role="status" className="subiendo">
+          {subiendo && "Subiendo tu inspo…"}
         </p>
         <p className="nota aviso">
           Lo que quede dentro del marco y fotos de tus prendas se envían a Google. Con el plan
@@ -116,15 +120,17 @@ export function Recorte({ foto, alCerrar, alElegirOtra, alNoAbrir, alRecrear }: 
           las caras fuera del recorte.
         </p>
         <div className="acciones">
-          <button type="button" className="boton" onClick={cancelar}>
+          <button type="button" className="boton" disabled={subiendo} onClick={cancelar}>
             Cancelar
           </button>
-          <BotonDeFoto texto="Elegir otra foto" inactivo={recortando} alElegir={alElegirOtra} />
+          <BotonDeFoto texto="Elegir otra foto" inactivo={ocupado} alElegir={alElegirOtra} />
+          {/* Mientras espera, con "disabled" perdería el foco al pulsarlo con el teclado. */}
           <button
             type="button"
             className="boton principal"
-            disabled={!lista || recortando}
-            onClick={recrear}
+            disabled={!lista}
+            aria-disabled={ocupado}
+            onClick={ocupado ? undefined : recrear}
           >
             Recrear
           </button>

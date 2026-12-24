@@ -2,7 +2,7 @@
 
 import { useSearchParams } from "next/navigation";
 import type { MouseEvent } from "react";
-import { abrirEncima, cerrarEncima, direccionCon } from "./direccion";
+import { abrirEncima, cerrarEncima, direccionCon, pideOtraPestana } from "./direccion";
 
 const SECCION = "seccion";
 const OUFITS = "oufits";
@@ -26,8 +26,7 @@ export function Secciones({ alSalirDeOufits }: { alSalirDeOufits: () => void }) 
   delCloset.delete(SECCION);
 
   function ir(evento: MouseEvent, aOufits: boolean) {
-    // Deja que el navegador abra otra pestaña si así se lo piden.
-    if (evento.ctrlKey || evento.metaKey || evento.shiftKey) return;
+    if (pideOtraPestana(evento)) return;
     evento.preventDefault();
     if (aOufits === enOufits) return;
     if (aOufits) irAOufits();

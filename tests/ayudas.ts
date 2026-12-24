@@ -122,10 +122,12 @@ export async function prendaCon(api: Api, etiquetas: CambiosDeEtiquetas): Promis
   return id;
 }
 
-export function subirInspo(api: Api, foto: Uint8Array<ArrayBuffer>) {
+/** `descartar` es el oufit sin guardar que el dueño acepta perder. */
+export function subirInspo(api: Api, foto: Uint8Array<ArrayBuffer>, descartar?: string) {
   const cuerpo = new FormData();
   cuerpo.set("foto", new File([foto], "inspo.jpg", { type: "image/jpeg" }));
-  return pedir(api, "/api/oufits", { method: "POST", body: cuerpo });
+  const ruta = `/api/oufits${descartar === undefined ? "" : `?descartar=${descartar}`}`;
+  return pedir(api, ruta, { method: "POST", body: cuerpo });
 }
 
 export const verOufits = async (api: Api) =>
@@ -148,8 +150,10 @@ export async function esperarOufit(api: Api, id: string): Promise<OufitJson> {
 }
 
 /** Sube una inspo y espera el resultado. */
-export async function recrear(api: Api): Promise<OufitJson> {
-  const { id } = (await (await subirInspo(api, await fotoJpg())).json()) as OufitJson;
+export async function recrear(api: Api, descartar?: string): Promise<OufitJson> {
+  const respuesta = await subirInspo(api, await fotoJpg(), descartar);
+  if (respuesta.status !== 201) throw new Error("No se pudo subir la inspo");
+  const { id } = (await respuesta.json()) as OufitJson;
   return esperarOufit(api, id);
 }
 
@@ -163,7 +167,7 @@ export function estilistaQueVe(
 ) {
   const comparaciones: AComparar[] = [];
   const estilista: Estilista = {
-    disponible: true,
+    impedimento: null,
     describir: async () => piezas,
     comparar: async (comparacion) => (comparaciones.push(comparacion), elegir(comparacion)),
   };

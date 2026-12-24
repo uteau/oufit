@@ -40,6 +40,10 @@ _Avoid_: Outfit, look, conjunto
 Cada cosa que se ve en una inspo, como un blazer negro, y su lugar en el oufit. Lo ocupa una prenda o es un hueco.
 _Avoid_: Prenda (es la que ocupa ese lugar), elemento, ranura
 
+**Candidata**:
+Una prenda que se ofrece para una pieza porque se parece a ella por sus etiquetas.
+_Avoid_: Preseleccionada, sugerida
+
 **Hueco**:
 Una pieza que ninguna prenda ocupa, porque no hay una lo bastante parecida, porque el dueño la quitó o porque se borró.
 _Avoid_: Faltante, vacío

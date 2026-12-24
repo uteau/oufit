@@ -6,10 +6,13 @@ import type { Foto } from "./foto";
  * (consultada el 2026-12-23). Con facturación activa en el proyecto de la key, Google los cobra:
  * eso no se puede saber desde aquí. Los alias "-latest" no sirven, porque cambian de modelo.
  */
-const MODELOS_GRATUITOS = [
+export const MODELOS_GRATUITOS = [
   "gemini-3.5-flash-lite", "gemini-3.1-flash-lite", "gemini-3.6-flash", "gemini-3.8-flash",
 ];
 const MODELO_POR_DEFECTO = "gemini-3.5-flash-lite";
+
+/** Por qué no se puede usar Gemini: algo falta o sobra en `.env`. */
+export type Impedimento = "sin_key" | "key_mal_copiada" | "modelo_no_admitido";
 
 /** Quien pregunta decide si necesita más. */
 const LIMITE_MS = 30_000;
@@ -29,6 +32,10 @@ export interface OpcionesDeGemini {
  */
 export class FalloDeGemini extends Error {
   override name = "FalloDeGemini";
+  /** `sinServicio`: por el límite de uso o por la key, así que otra petición fallaría igual. */
+  constructor(mensaje: string, readonly sinServicio = false) {
+    super(mensaje);
+  }
 }
 
 export type Parte = { text: string } | { inlineData: { mimeType: string; data: string } };
@@ -43,26 +50,28 @@ export interface Gemini {
 }
 
 /**
- * La conexión que comparten las piezas de IA. Sin key, o con un modelo que no es gratuito,
- * devuelve null y avisa en el registro; `sinElla` dice qué deja de funcionar.
+ * La conexión que comparten las piezas de IA. Si algo impide usarla, dice qué y avisa en el
+ * registro; `sinElla` es lo que deja de funcionar.
  */
-export function conectarConGemini(opciones: OpcionesDeGemini, sinElla: string): Gemini | null {
+export function conectarConGemini(
+  opciones: OpcionesDeGemini, sinElla: string,
+): Gemini | Impedimento {
   const key = opciones.key?.trim();
   if (!key) {
     console.warn(`${sinElla}: LLM_API_KEY está vacía.`);
-    return null;
+    return "sin_key";
   }
   // Una cabecera con otros caracteres fallaría con un error que muestra la key.
   if (!/^[\x21-\x7e]+$/.test(key)) {
     console.warn(`${sinElla}: LLM_API_KEY tiene caracteres que no son de una key.`);
-    return null;
+    return "key_mal_copiada";
   }
   const modelo = opciones.modelo?.trim() || MODELO_POR_DEFECTO;
   if (!MODELOS_GRATUITOS.includes(modelo)) {
     console.warn(
       `${sinElla}: LLM_MODELO debe ser uno de los gratuitos: ${MODELOS_GRATUITOS.join(", ")}.`,
     );
-    return null;
+    return "modelo_no_admitido";
   }
   const { direccion = "https://generativelanguage.googleapis.com", limiteMs = LIMITE_MS } = opciones;
 
@@ -92,7 +101,7 @@ export function conectarConGemini(opciones: OpcionesDeGemini, sinElla: string): 
         );
       }
       const datos = leerJson(texto);
-      if (!respuesta.ok) throw new FalloDeGemini(explicar(respuesta.status, datos));
+      if (!respuesta.ok) throw explicar(respuesta.status, datos);
       return leerRespuesta(datos, busca);
     },
   };
@@ -126,24 +135,34 @@ function leerJson(texto: string): unknown {
   }
 }
 
-function explicar(estado: number, datos: unknown): string {
+function explicar(estado: number, datos: unknown): FalloDeGemini {
   const error = (datos as { error?: { status?: unknown; details?: unknown } } | undefined)?.error;
   const detalles = Array.isArray(error?.details) ? (error.details as unknown[]) : [];
   const keyInvalida = detalles.some(
     (detalle) => (detalle as { reason?: unknown } | null)?.reason === "API_KEY_INVALID",
   );
   if (keyInvalida || estado === 401 || estado === 403)
-    return `Gemini no aceptó la key (${estado}). Revisa LLM_API_KEY en el archivo .env de la computadora y reinicia oufit.`;
+    return new FalloDeGemini(
+      `Gemini no aceptó la key (${estado}). Revisa LLM_API_KEY en el archivo .env de la computadora y reinicia oufit.`,
+      true,
+    );
   if (estado === 402)
-    return "Gemini pide saldo (402): el proyecto de la key tiene facturación. Usa una key de un proyecto sin ella.";
+    return new FalloDeGemini(
+      "Gemini pide saldo (402): el proyecto de la key tiene facturación. Usa una key de un proyecto sin ella.",
+    );
   if (estado === 429)
-    return "Se alcanzó el límite de uso de Gemini (429). Prueba en unos minutos o, si sigue igual, mañana.";
+    return new FalloDeGemini(
+      "Se alcanzó el límite de uso de Gemini (429). Prueba en unos minutos o, si sigue igual, mañana.",
+      true,
+    );
   // Solo un código como INVALID_ARGUMENT: el mensaje de Google podría traer datos de la cuenta.
   const codigo =
     typeof error?.status === "string" && /^[A-Z_]{1,40}$/.test(error.status) ? ` ${error.status}` : "";
   if (estado >= 500)
-    return `Gemini no está disponible en este momento (${estado}${codigo}). Prueba más tarde.`;
-  return `Gemini respondió con un error: ${estado}${codigo}.`;
+    return new FalloDeGemini(
+      `Gemini no está disponible en este momento (${estado}${codigo}). Prueba más tarde.`,
+    );
+  return new FalloDeGemini(`Gemini respondió con un error: ${estado}${codigo}.`);
 }
 
 interface RespuestaDeGemini {

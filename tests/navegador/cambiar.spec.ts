@@ -182,3 +182,25 @@ test("antes de borrar una prenda se dice en cuántos oufits guardados está, y d
   await expect(hoja).toBeHidden();
   await expect(detalle).toContainText("Impermeable en vez de blazer");
 });
+
+test("un oufit guardado que se borró en otro dispositivo se cierra, sin dejar pasos de más hacia atrás", async ({ page, app }) => {
+  await recrear(page, app.url);
+  await guardar(page);
+  const guardado = page.getByRole("dialog", { name: /^Oufit del/ });
+  await guardado.getByRole("button", { name: /^Chaqueta/ }).click();
+  const hoja = page.getByRole("dialog", { name: "Cambiar la prenda" });
+  await expect(hoja.getByRole("listitem")).toHaveCount(2);
+  const { guardados: [{ id }] } = await (await page.request.get(`${app.url}/api/oufits`)).json();
+  await page.request.delete(`${app.url}/api/oufits/${id}`);
+  await hoja.getByRole("button", { name: /Impermeable/ }).click();
+
+  await expect(page.getByText("No encontramos ese oufit.")).toBeVisible();
+  await expect(page.getByRole("dialog")).toHaveCount(0);
+  await expect(page).toHaveURL(/\?seccion=oufits$/);
+  await page.goBack();
+  await expect(page.getByText("2 prendas")).toBeVisible();
+
+  // También si se entra con su dirección.
+  await page.goto(`${app.url}/?seccion=oufits&oufit=${id}`);
+  await expect(page).toHaveURL(/\?seccion=oufits$/);
+});

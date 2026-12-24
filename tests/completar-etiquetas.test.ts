@@ -1,10 +1,13 @@
 import { expect, test, vi } from "vitest";
 import type { Api } from "@/api/api";
+import { EtiquetadorAgotado } from "@/closet/etiquetador";
+import { crearEtiquetadorDeGemini } from "@/closet/etiquetador-gemini";
 import type { Sugerencias } from "@/closet/etiquetas";
 import {
   completar, corregir, esperarEstado, esperarSugerencias, fotoJpg, levantarApi, listar, pedir,
   porCompletar, reprocesar, subir,
 } from "./ayudas";
+import { conRespuesta, geminiDeMentira, registrar, type Respuesta } from "./gemini-de-mentira";
 
 /** Lo que sugería la v1: sin clase ni estampado. */
 const DE_LA_V1: Sugerencias = {
@@ -162,6 +165,73 @@ test("si la IA falla con una prenda, queda como estaba, las demás siguen y se p
   expect(await porCompletar(api)).toEqual([primera]);
   await completar(api, [primera]);
   expect((await esperarSugerencias(api, primera)).etiquetas.clase).toEqual(deLaIa("camisa"));
+});
+
+const deError = (estado: number, status: string, reason?: string): Respuesta => ({
+  estado, cuerpo: { error: { code: estado, status, message: "Falla", details: [{ reason }] } },
+});
+
+/** Reabre con Gemini un clóset de tres prendas por completar, y las pide todas. */
+async function completarConGemini(...respuestas: [Respuesta, ...Respuesta[]]) {
+  registrar();
+  const { carpeta, apagar, ids } = await closetDeLaV1(3);
+  await apagar();
+  const { recibidas, direccion } = await geminiDeMentira(...respuestas);
+  const { api } = await levantarApi({
+    carpeta, etiquetador: crearEtiquetadorDeGemini({ key: "key-de-prueba", direccion }),
+  });
+  const antes = await listar(api);
+  await completar(api, ids);
+  const terminar = async () => {
+    for (const id of ids) await esperarSugerencias(api, id);
+    // Una petición de más saldría justo después.
+    await new Promise((r) => setTimeout(r, 50));
+  };
+  await terminar();
+  return { api, ids, antes, recibidas, terminar };
+}
+
+test.each<[string, Respuesta]>([
+  ["se alcanza el límite de uso", deError(429, "RESOURCE_EXHAUSTED")],
+  ["la key no es válida", deError(400, "INVALID_ARGUMENT", "API_KEY_INVALID")],
+  ["la key no tiene permiso", deError(403, "PERMISSION_DENIED")],
+])("si %s, no se envían las fotos que faltan, y se puede repetir", async (_, fallo) => {
+  const { api, ids, antes, recibidas, terminar } = await completarConGemini(fallo, conRespuesta(AHORA));
+
+  expect(recibidas).toHaveLength(1);
+  expect(await listar(api)).toEqual(antes);
+  expect(await porCompletar(api)).toEqual(ids.toReversed());
+
+  await completar(api, ids);
+  await terminar();
+  expect(recibidas).toHaveLength(4);
+  expect(await porCompletar(api)).toEqual([]);
+});
+
+test("si Gemini está saturado con una prenda, las demás se envían igual", async () => {
+  const { api, recibidas } = await completarConGemini(deError(503, "UNAVAILABLE"), conRespuesta(AHORA));
+  expect(recibidas).toHaveLength(3);
+  expect(await porCompletar(api)).toHaveLength(1);
+});
+
+test("si se alcanza el límite al completar, una prenda recién subida se envía igual", async () => {
+  registrar();
+  const { api, ids, etiquetador } = await closetDeLaV1(3);
+  const limite = Promise.withResolvers<Sugerencias>();
+  etiquetador.respuesta = () => limite.promise;
+  await completar(api, ids);
+  await vi.waitFor(() => expect(etiquetador.enviadas).toBe(1));
+  const { id: nueva } = await (await subir(api, await fotoJpg())).json();
+  await esperarEstado(api, nueva, "lista");
+  // La que se estaba enviando se borra: el límite vale igual para las demás.
+  const enviada = ids.at(-1)!;
+  await pedir(api, `/api/prendas/${enviada}`, { method: "DELETE" });
+  etiquetador.respuesta = async () => AHORA;
+  limite.reject(new EtiquetadorAgotado("Se alcanzó el límite."));
+
+  expect((await esperarSugerencias(api, nueva)).etiquetas.clase).toEqual(deLaIa("camisa"));
+  expect(etiquetador.enviadas).toBe(2);
+  expect(await porCompletar(api)).toHaveLength(2);
 });
 
 test("lo pendiente al apagar la app se retoma al abrirla, también llenando solo lo vacío", async () => {

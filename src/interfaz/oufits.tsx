@@ -3,11 +3,12 @@
 import { useSearchParams } from "next/navigation";
 import { useEffect, useId, useRef, useState, type MouseEvent, type RefObject } from "react";
 import {
-  MENSAJE_FORMATO, MENSAJE_PESO, PESO_MAXIMO, type OufitJson, type PiezaJson,
+  MENSAJE_FORMATO, MENSAJE_PESO, PESO_MAXIMO, type OufitJson, type OufitsJson, type PiezaJson,
 } from "@/api/contrato";
 import { AccionesDelDetalle } from "./acciones-del-detalle";
 import { BotonDeFoto } from "./boton-de-foto";
 import { CambioDePieza } from "./cambio-de-pieza";
+import { pideOtraPestana } from "./direccion";
 import {
   abrirOufit, cerrarOufit, direccionDeOufit, estaElOufitAbierto, useOufitAbierto,
 } from "./oufit-abierto";
@@ -16,7 +17,7 @@ import { Recorte, useRecorte } from "./recorte";
 import { BUSCANDO_EN_TU_CLOSET, conMayuscula, cuantasPiezas, cuantasPrendas, diaDe, nombreConClase } from "./textos";
 import type { UsoDeDescarte } from "./use-descarte";
 import { useDialogo } from "./use-dialogo";
-import type { UsoDeOufits } from "./use-oufits";
+import { todosLosOufits, type UsoDeOufits } from "./use-oufits";
 
 interface PropsSeccion {
   oufits: UsoDeOufits;
@@ -25,8 +26,9 @@ interface PropsSeccion {
 
 /** Recrear una inspo y ver el oufit que sale o, si no hay ninguno por guardar, los guardados. */
 export function SeccionOufits({ oufits: uso, descarte }: PropsSeccion) {
-  const { oufits, subiendo, error, errorDeOufit, errorAlAbrir, avisar, reintentar, recrear } = uso;
+  const { oufits, subiendo, error, errorDeOufit, errorAlAbrir, avisar, reintentar } = uso;
   const oufit = oufits?.sinGuardar;
+  const sePuedeRecrear = oufits?.impedimento === null;
   const recorte = useRecorte();
   const guardados = oufits?.guardados ?? [];
   const idAbierto = useOufitAbierto();
@@ -39,23 +41,37 @@ export function SeccionOufits({ oufits: uso, descarte }: PropsSeccion) {
   // y al guardarlo o descartarlo: el botón que tenía el foco ya no está, y pasa al título.
   const id = oufit?.id ?? null;
   const cargada = oufits !== null;
+  const recortando = recorte.foto !== null;
   const anterior = useRef<string | null>(undefined);
   useEffect(() => {
-    if (!cargada) return;
+    // Con el recorte encima no se puede enfocar nada de aquí: se espera a que se cierre.
+    if (!cargada || recortando || anterior.current === id) return;
     window.scrollTo(0, 0);
     // Al abrir la sección, el foco se queda donde estaba.
-    if (anterior.current !== undefined && anterior.current !== id) titulo.current?.focus();
+    if (anterior.current !== undefined) titulo.current?.focus();
     anterior.current = id;
-  }, [id, cargada]);
+  }, [id, cargada, recortando]);
 
-  /** Sin key no se puede. */
+  // Se borró en otro dispositivo: sin esto, "atrás" cerraría algo que no se ve. Si tenía una pieza
+  // abierta encima, primero se cierra esa.
+  const sobra = cargada && !abierto && !piezaAbierta ? idAbierto : null;
+  useEffect(() => {
+    if (sobra !== null && estaElOufitAbierto(sobra)) cerrarOufit();
+  }, [sobra]);
+
   const reintento = (oufitId: string) =>
-    oufits?.sePuedeRecrear
+    sePuedeRecrear
       ? {
           ocupado: uso.guardando,
           alReintentar: (sustituir: boolean) => void uso.recrearDeNuevo(oufitId, sustituir),
         }
       : null;
+
+  function abrirGuardado(oufitId: string) {
+    // Un fallo de la última vez que se vio ya no viene al caso.
+    uso.olvidarFallos();
+    abrirOufit(oufitId);
+  }
 
   function abrirCambio(oufitId: string, posicion: number) {
     // Un fallo anterior no es de este cambio.
@@ -97,8 +113,10 @@ export function SeccionOufits({ oufits: uso, descarte }: PropsSeccion) {
             alTocar={(i) => abrirCambio(oufit.id, i)}
           />
         )}
-        {!oufit && guardados.length > 0 && <Guardados oufits={guardados} titulo={titulo} />}
-        {oufits && !oufit && guardados.length === 0 && oufits.sePuedeRecrear && (
+        {!oufit && guardados.length > 0 && (
+          <Guardados oufits={guardados} titulo={titulo} alAbrir={abrirGuardado} />
+        )}
+        {sePuedeRecrear && !oufit && guardados.length === 0 && (
           <section className="mensaje">
             <h2 ref={titulo} tabIndex={-1}>
               Recrea una inspo
@@ -109,7 +127,7 @@ export function SeccionOufits({ oufits: uso, descarte }: PropsSeccion) {
             </p>
           </section>
         )}
-        {oufits && !oufits.sePuedeRecrear && <FaltaLaKey />}
+        {oufits?.impedimento && <Impedimento {...oufits.impedimento} />}
       </main>
 
       {oufit && (
@@ -135,14 +153,14 @@ export function SeccionOufits({ oufits: uso, descarte }: PropsSeccion) {
           </div>
         </footer>
       )}
-      {oufits && !oufits.sePuedeRecrear && error && (
+      {oufits?.impedimento && error && (
         <footer className="barra">
           <p role="alert" className="error">
             {error}
           </p>
         </footer>
       )}
-      {oufits?.sePuedeRecrear && (
+      {sePuedeRecrear && (
         <footer className={oufit ? "barra al-final" : "barra"}>
           <p role="alert" className="error">
             {error}
@@ -152,7 +170,6 @@ export function SeccionOufits({ oufits: uso, descarte }: PropsSeccion) {
           </p>
           <p className="nota aviso">
             Antes de enviar la foto a Google, podrás recortarla.
-            {oufit && " Si subes otra inspo, este oufit se borra."}
           </p>
           <div className="acciones">
             <BotonDeFoto texto="Tomar foto" camara principal alElegir={elegir} inactivo={subiendo} />
@@ -160,13 +177,15 @@ export function SeccionOufits({ oufits: uso, descarte }: PropsSeccion) {
           </div>
         </footer>
       )}
-      {recorte.foto && oufits?.sePuedeRecrear && (
+      {recorte.foto && sePuedeRecrear && (
         <Recorte
           foto={recorte.foto}
           alCerrar={recorte.cerrar}
           alElegirOtra={elegir}
           alNoAbrir={() => rechazar(MENSAJE_FORMATO)}
-          alRecrear={recrear}
+          alRecrear={descarte.recrear}
+          subiendo={subiendo}
+          error={error}
         />
       )}
       {descarte.preguntando && <PreguntaDeDescarte {...descarte} />}
@@ -196,14 +215,14 @@ interface PropsPiezaAbierta {
 /** La pieza que indica la dirección, si existe. */
 function PiezaAbierta({ oufit: id, posicion, uso, error }: PropsPiezaAbierta) {
   const { oufits, guardando, cambiarPieza } = uso;
-  const oufit = [oufits?.sinGuardar, ...(oufits?.guardados ?? [])].find((uno) => uno?.id === id);
+  const oufit = oufits && todosLosOufits(oufits).find((uno) => uno.id === id);
   const pieza = oufit?.piezas[posicion];
 
   // El oufit se borró en otro dispositivo: sin esto, "atrás" cerraría algo que no se ve.
   const yaNoEsta = oufits !== null && !pieza;
   useEffect(() => {
-    if (yaNoEsta) cerrarPieza();
-  }, [yaNoEsta]);
+    if (yaNoEsta && estaLaPiezaAbierta(id, posicion)) cerrarPieza();
+  }, [yaNoEsta, id, posicion]);
 
   if (!pieza) return null;
   return (
@@ -227,16 +246,16 @@ function PiezaAbierta({ oufit: id, posicion, uso, error }: PropsPiezaAbierta) {
 interface PropsGuardados {
   oufits: OufitJson[];
   titulo: RefObject<HTMLHeadingElement | null>;
+  alAbrir: (id: string) => void;
 }
 
-function Guardados({ oufits, titulo }: PropsGuardados) {
+function Guardados({ oufits, titulo, alAbrir }: PropsGuardados) {
   const parametros = useSearchParams();
 
   function abrir(evento: MouseEvent, id: string) {
-    // Deja que el navegador abra otra pestaña si así se lo piden.
-    if (evento.ctrlKey || evento.metaKey || evento.shiftKey) return;
+    if (pideOtraPestana(evento)) return;
     evento.preventDefault();
-    abrirOufit(id);
+    alAbrir(id);
   }
 
   return (
@@ -308,7 +327,7 @@ function OufitGuardado({ oufit, error, reintento, alTocar, alBorrar }: PropsOufi
   );
 }
 
-function PreguntaDeDescarte({ descartando, confirmar, cancelar }: UsoDeDescarte) {
+function PreguntaDeDescarte({ porOtraInspo, descartando, confirmar, cancelar }: UsoDeDescarte) {
   const dialogo = useDialogo(cancelar);
   return (
     <dialog {...dialogo} className="hoja" aria-labelledby="pregunta-descartar">
@@ -316,7 +335,10 @@ function PreguntaDeDescarte({ descartando, confirmar, cancelar }: UsoDeDescarte)
         <p id="pregunta-descartar" className="pregunta">
           ¿Descartar este oufit?
         </p>
-        <p className="nota">Se borra con su inspo. Tus prendas no se tocan.</p>
+        <p className="nota">
+          {porOtraInspo && "Tienes uno sin guardar, y recrear otra inspo lo sustituye. "}
+          Se borra con su inspo. Tus prendas no se tocan.
+        </p>
         <div className="acciones">
           <button
             type="button"
@@ -331,7 +353,7 @@ function PreguntaDeDescarte({ descartando, confirmar, cancelar }: UsoDeDescarte)
             type="button"
             className="boton peligro"
             disabled={descartando}
-            onClick={confirmar}
+            onClick={() => void confirmar()}
           >
             Sí, descartar
           </button>
@@ -341,15 +363,11 @@ function PreguntaDeDescarte({ descartando, confirmar, cancelar }: UsoDeDescarte)
   );
 }
 
-function FaltaLaKey() {
+function Impedimento({ titulo, texto }: NonNullable<OufitsJson["impedimento"]>) {
   return (
     <section className="mensaje">
-      <h2>Falta una key de Gemini</h2>
-      <p>
-        Recrear una inspo la necesita. Es gratuita: créala en aistudio.google.com/apikey, escríbela
-        en LLM_API_KEY, en el archivo .env de la computadora, y reinicia oufit. El README explica
-        cada paso. Tu clóset funciona igual sin ella.
-      </p>
+      <h2>{titulo}</h2>
+      <p>{texto}</p>
     </section>
   );
 }

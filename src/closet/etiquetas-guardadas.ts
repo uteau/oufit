@@ -3,6 +3,7 @@ import {
   admiteVarios, aEtiqueta, CAMPOS, conSuTipo, sobraLaClase, VALORES,
   type Campo, type CambiosDeEtiquetas, type Etiquetas, type Origen,
 } from "./etiquetas";
+import { enTransaccion } from "./transaccion";
 
 /** Ocupa el lugar del valor cuando el dueño deja un campo vacío, para que la IA no lo llene. */
 const VACIADA = "";
@@ -74,8 +75,7 @@ export function fijarEtiquetas(
   );
   const leer = db.prepare(`SELECT ${COLUMNA_ETIQUETAS} FROM prendas WHERE id = ?`);
   const porFijar = origen === "dueno" ? conSuTipo(cambios) : cambios;
-  db.exec("BEGIN IMMEDIATE");
-  try {
+  enTransaccion(db, () => {
     for (const campo of CAMPOS) {
       const valor = porFijar[campo];
       if (valor === undefined && origen === "dueno") continue;
@@ -89,9 +89,5 @@ export function fijarEtiquetas(
     const { etiquetas } = leer.get(prendaId) as { etiquetas: string };
     // Sin dejar constancia de que se vació: la IA puede volver a sugerirla.
     if (sobraLaClase(leerEtiquetas(etiquetas))) quitar.run(prendaId, "clase");
-    db.exec("COMMIT");
-  } catch (causa) {
-    db.exec("ROLLBACK");
-    throw causa;
-  }
+  });
 }

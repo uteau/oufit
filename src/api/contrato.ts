@@ -40,7 +40,7 @@ export interface PiezaJson {
 /** Lo que se puede poner en una pieza, sin las prendas que ya están en otra del mismo oufit. */
 export interface OpcionesJson {
   /** De la más parecida a la menos. */
-  preseleccionadas: PrendaJson[];
+  candidatas: PrendaJson[];
   /** Las demás del mismo tipo. */
   resto: PrendaJson[];
 }
@@ -69,8 +69,8 @@ export interface OufitJson {
 }
 
 export interface OufitsJson {
-  /** Si no, falta la key: solo se puede ver lo que haya. */
-  sePuedeRecrear: boolean;
+  /** Por qué no se puede recrear, para mostrar tal cual. Null si se puede; si no, solo ver lo que haya. */
+  impedimento: { titulo: string; texto: string } | null;
   /** El último oufit recreado que aún no se guarda. */
   sinGuardar: OufitJson | null;
   /** Del más nuevo al más antiguo. */

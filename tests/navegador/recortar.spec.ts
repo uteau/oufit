@@ -197,8 +197,10 @@ test("cancelar, volver atrás o elegir otra foto no envía nada", async ({ page,
 test("cancelar mientras se prepara el recorte tampoco envía nada", async ({ page, app }) => {
   // Una foto enorme en un celular lento.
   await page.addInitScript(() => {
-    HTMLCanvasElement.prototype.toBlob = (alTerminar) => {
-      setTimeout(() => alTerminar(new Blob(["recorte"], { type: "image/jpeg" })), 500);
+    const pedir = window.fetch;
+    window.fetch = async (que, opciones) => {
+      if (typeof que === "string" && que.startsWith("data:")) await new Promise((r) => setTimeout(r, 500));
+      return pedir(que, opciones);
     };
   });
   let subidas = 0;

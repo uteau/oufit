@@ -47,10 +47,10 @@ export const seParece = (vista: Vista, etiquetas: Etiquetas) =>
     (vista.color !== null && etiquetas.color?.valor === vista.color));
 
 /** Cada foto que se envía tarda y gasta cuota. */
-const PRESELECCIONADAS = 6;
+const MAXIMO_DE_CANDIDATAS = 6;
 
 /** Las prendas que más se parecen a la pieza por sus etiquetas, de más a menos. */
-export function preseleccionar<P extends { etiquetas: Etiquetas }>(vista: Vista, prendas: P[]): P[] {
+export function buscarCandidatas<P extends { etiquetas: Etiquetas }>(vista: Vista, prendas: P[]): P[] {
   const distancia = ({ etiquetas: { clase, color, estampado } }: P) => [
     // Las que no tienen clase van después de todas las que coinciden, aunque sean equivalentes.
     vista.clase !== null && !clase,
@@ -64,5 +64,5 @@ export function preseleccionar<P extends { etiquetas: Etiquetas }>(vista: Vista,
   return prendas
     .filter(({ etiquetas }) => puedeOcupar(vista, etiquetas))
     .toSorted((una, otra) => puntos(una) - puntos(otra))
-    .slice(0, PRESELECCIONADAS);
+    .slice(0, MAXIMO_DE_CANDIDATAS);
 }

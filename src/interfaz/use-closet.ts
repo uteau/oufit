@@ -7,8 +7,7 @@ import {
 } from "@/api/contrato";
 import { estadoDe, mensajeDe, pedirApi } from "./pedir-api";
 import { cerrarPrenda, estaAbierta } from "./prenda-abierta";
-
-const CADA_CUANTO_CONSULTAR = 1000;
+import { useConsultaPeriodica } from "./use-consulta-periodica";
 
 const POR_COMPLETAR = "/api/etiquetas/por-completar";
 
@@ -114,24 +113,7 @@ export function useCloset() {
 
   const hayPendientes =
     prendas?.some((p) => p.estado === "procesando" || p.etiquetando) ?? false;
-  useEffect(() => {
-    if (!hayPendientes) return;
-    // Un corte breve del wifi no merece un aviso: se vuelve a consultar enseguida.
-    // Cada consulta espera a la anterior, para no amontonarlas si la red va lenta.
-    let reloj: ReturnType<typeof setTimeout>;
-    let activo = true;
-    const programar = () => {
-      reloj = setTimeout(async () => {
-        await cargar().catch(() => {});
-        if (activo) programar();
-      }, CADA_CUANTO_CONSULTAR);
-    };
-    programar();
-    return () => {
-      activo = false;
-      clearTimeout(reloj);
-    };
-  }, [hayPendientes, cargar]);
+  useConsultaPeriodica(hayPendientes, cargar);
 
   /** Dice si la prenda nueva ya está en el clóset. */
   async function subir(foto: File): Promise<boolean> {
