@@ -89,6 +89,21 @@ test.describe("si la IA no da lo que falta", () => {
   });
 });
 
+test.describe("con el celular acostado", () => {
+  test.use({ etiquetador: "simulado", viewport: { width: 844, height: 390 } });
+
+  test("la barra de abajo no tapa el botón que recibe el foco", async ({ page, app }) => {
+    await subirSinClase(page, app);
+    await page.goto(app.url);
+    await page.getByRole("button", { name: "Completar etiquetas" }).press("Enter");
+    const cancelar = page.getByRole("button", { name: "Cancelar" });
+    await expect(cancelar).toBeFocused();
+    const barra = (await page.getByRole("contentinfo").boundingBox())!;
+    const { y, height } = (await cancelar.boundingBox())!;
+    expect(y + height).toBeLessThanOrEqual(barra.y);
+  });
+});
+
 test("sin IA no se ofrece completar etiquetas", async ({ page, app }) => {
   await subirSinClase(page, app);
   const consulta = page.waitForResponse(POR_COMPLETAR);

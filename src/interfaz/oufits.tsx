@@ -37,13 +37,16 @@ export function SeccionOufits({ oufits: uso, descarte }: PropsSeccion) {
 
   // La sección empieza arriba, aunque el clóset estuviera desplazado. También al llegar un oufit
   // y al guardarlo o descartarlo: el botón que tenía el foco ya no está, y pasa al título.
-  const id = oufit?.id;
-  const anterior = useRef<string>(undefined);
+  const id = oufit?.id ?? null;
+  const cargada = oufits !== null;
+  const anterior = useRef<string | null>(undefined);
   useEffect(() => {
+    if (!cargada) return;
     window.scrollTo(0, 0);
-    if (anterior.current && !id) titulo.current?.focus();
+    // Al abrir la sección, el foco se queda donde estaba.
+    if (anterior.current !== undefined && anterior.current !== id) titulo.current?.focus();
     anterior.current = id;
-  }, [id]);
+  }, [id, cargada]);
 
   /** Sin key no se puede. */
   const reintento = (oufitId: string) =>
@@ -89,6 +92,7 @@ export function SeccionOufits({ oufits: uso, descarte }: PropsSeccion) {
           <Oufit
             key={oufit.id}
             oufit={oufit}
+            titulo={titulo}
             reintento={reintento(oufit.id)}
             alTocar={(i) => abrirCambio(oufit.id, i)}
           />
@@ -278,10 +282,11 @@ interface PropsOufitGuardado {
 
 function OufitGuardado({ oufit, error, reintento, alTocar, alBorrar }: PropsOufitGuardado) {
   const dialogo = useDialogo(cerrarOufit);
+  const titulo = useRef<HTMLHeadingElement>(null);
   return (
     <dialog {...dialogo} className="detalle" aria-label={`Oufit del ${diaDe(oufit.creadoEn)}`}>
       <div className="contenido-oufit">
-        <Oufit oufit={oufit} reintento={reintento} alTocar={alTocar} />
+        <Oufit oufit={oufit} titulo={titulo} reintento={reintento} alTocar={alTocar} />
       </div>
       <footer className="barra">
         <p role="alert" className="error">
@@ -358,22 +363,22 @@ interface Reintento {
 
 interface PropsOufit {
   oufit: OufitJson;
+  titulo: RefObject<HTMLHeadingElement | null>;
   /** Null si no se puede. */
   reintento: Reintento | null;
   /** Se tocó una pieza para cambiarla, por su lugar en el oufit. */
   alTocar: (posicion: number) => void;
 }
 
-function Oufit({ oufit, reintento, alTocar }: PropsOufit) {
+function Oufit({ oufit, titulo, reintento, alTocar }: PropsOufit) {
   const { estado, error, sinComparar, inspo, piezas } = oufit;
   const idTitulo = useId();
-  const titulo = useRef<HTMLHeadingElement>(null);
   // Al reintentar, el botón que tenía el foco desaparece: pasa al título.
   const reintentando = useRef(false);
   useEffect(() => {
     if (estado === "recreando" && reintentando.current) titulo.current?.focus();
     reintentando.current = false;
-  }, [estado]);
+  }, [estado, titulo]);
 
   return (
     <article className="oufit" aria-labelledby={idTitulo}>

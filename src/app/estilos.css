@@ -12,6 +12,9 @@
 
 * { box-sizing: border-box; margin: 0; }
 
+/* Lo que recibe el foco se desplaza hasta quedar por encima de la barra de acciones. */
+html { scroll-padding-bottom: 130px; }
+
 body {
   min-height: 100dvh;
   display: flex;
@@ -317,6 +320,8 @@ html:has(dialog[open]) { overflow: hidden; }
   .cabecera { padding-block: 32px 16px; }
   .cuadricula { grid-template-columns: repeat(auto-fill, minmax(230px, 1fr)); gap: 0 12px; margin-inline: 0; }
   .pie { padding-inline: 0; }
+  /* Aquí hay espacio entre las fotos: por dentro, el foco pisaría el texto. */
+  .prenda a:focus-visible, .prenda button:focus-visible { outline-offset: 2px; }
   .barra { padding-block: 16px; }
   .acciones { grid-auto-columns: minmax(180px, max-content); justify-content: center; }
   .barra > p, .pregunta { text-align: center; }

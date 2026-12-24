@@ -1,4 +1,4 @@
-import type { Page } from "@playwright/test";
+import type { Locator, Page } from "@playwright/test";
 import sharp from "sharp";
 import { expect, test } from "./app";
 
@@ -42,6 +42,44 @@ test.describe("con key", () => {
     await expect(piezas.nth(1)).toContainText("Te falta un jockey negro");
     expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(390);
 
+  });
+
+  test("solo con el teclado: recortar, recrear, cambiar una prenda y guardar", async ({ page, app }) => {
+    await page.goto(app.url);
+    for (const [i, color] of ["#a33", "#3a3"].entries()) {
+      await elegir(page, await foto(color));
+      await expect(page.getByRole("link", { name: /^Abrigo, subida el/ })).toHaveCount(i + 1);
+    }
+
+    const pulsar = async (elemento: Locator, tecla = "Enter") => {
+      await expect(elemento).toBeVisible();
+      for (let i = 0; i < 30; i++) {
+        await page.keyboard.press("Tab");
+        if (await elemento.evaluate((uno) => uno === document.activeElement)) return page.keyboard.press(tecla);
+      }
+      throw new Error("Con Tab no se llega");
+    };
+    await pulsar(page.getByRole("link", { name: "Oufits" }));
+    const elegirArchivo = page.waitForEvent("filechooser");
+    await expect(page.getByRole("heading", { name: "Recrea una inspo" })).toBeVisible();
+    await pulsar(page.getByLabel("Elegir de la galería"));
+    await (await elegirArchivo).setFiles({ name: "foto.jpg", mimeType: "image/jpeg", buffer: await foto("#33a") });
+    const borde = page.getByRole("slider", { name: "Borde izquierdo" });
+    await pulsar(borde, "PageUp");
+    await expect(borde).toHaveAttribute("aria-valuetext", "10 % desde la izquierda");
+    await pulsar(page.getByRole("button", { name: "Recrear" }));
+
+    // El botón para elegir la foto se apaga durante la subida: el foco no se queda en el aire.
+    await expect(page.getByRole("heading", { name: "Tu inspo" })).toBeFocused();
+    await pulsar(page.getByRole("button", { name: /^Chaqueta/ }));
+    const otra = page.getByRole("dialog").getByRole("button").filter({ hasNotText: /Puesta ahora|Cancelar|Quitar/ });
+    await pulsar(otra);
+    await expect(page.getByRole("dialog")).toBeHidden();
+    await expect(page.getByRole("button", { name: /^Chaqueta/ })).toBeFocused();
+    await pulsar(page.getByRole("button", { name: "Guardar" }));
+    await expect(page.getByRole("heading", { name: "Tus oufits" })).toBeFocused();
+    await pulsar(page.getByRole("link", { name: /^Oufit del/ }));
+    await expect(page.getByRole("dialog", { name: /^Oufit del/ })).toContainText("1 de 2 piezas");
   });
 
   test("un oufit guardado se vuelve a ver al reiniciar la app, y se borra solo tras confirmarlo", async ({ page, app }) => {
