@@ -1,6 +1,6 @@
 import type { Page } from "@playwright/test";
 import sharp from "sharp";
-import { expect, test } from "./app";
+import { expect, irAOufits, test } from "./app";
 
 // Falla la primera vez que lee la inspo y la primera que compara. Ve un blazer y un jockey negros.
 test.use({ etiquetador: "simulado", estilista: "simulado-inestable" });
@@ -24,7 +24,7 @@ async function recrearSinLeer(page: Page, url: string) {
   await page.request.patch(`${url}/api/prendas/${verde.id}/etiquetas`, {
     data: { clase: "impermeable", color: "verde" },
   });
-  await page.getByRole("link", { name: "Oufits" }).click();
+  await irAOufits(page);
   await elegir(page, "#33a");
   await page.getByRole("button", { name: "Recrear" }).click();
   await expect(page.getByText("No pudimos leer tu inspo. Se alcanzó el límite")).toBeVisible();

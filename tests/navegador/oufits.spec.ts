@@ -1,6 +1,6 @@
 import type { Locator, Page } from "@playwright/test";
 import sharp from "sharp";
-import { expect, test } from "./app";
+import { expect, irAOufits, test } from "./app";
 
 const foto = (background: string) =>
   sharp({ create: { width: 600, height: 800, channels: 3, background } }).jpeg().toBuffer();
@@ -9,8 +9,6 @@ const elegir = async (page: Page, buffer?: Buffer) =>
   page.getByLabel("Elegir de la galería").setInputFiles({
     name: "foto.jpg", mimeType: "image/jpeg", buffer: buffer ?? (await foto("#a33")),
   });
-
-const irAOufits = (page: Page) => page.getByRole("link", { name: "Oufits" }).click();
 
 async function recrear(page: Page) {
   await elegir(page, await foto("#33a"));

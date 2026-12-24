@@ -1,6 +1,6 @@
 import type { Page } from "@playwright/test";
 import sharp from "sharp";
-import { expect, test } from "./app";
+import { expect, irAOufits, test } from "./app";
 
 // La inspo simulada tiene un blazer y un jockey negros.
 test.use({ etiquetador: "simulado", estilista: "simulado" });
@@ -24,7 +24,7 @@ async function recrear(page: Page, url: string) {
   await page.request.patch(`${url}/api/prendas/${verde.id}/etiquetas`, {
     data: { clase: "impermeable", color: "verde" },
   });
-  await page.getByRole("link", { name: "Oufits" }).click();
+  await irAOufits(page);
   await elegir(page, "#33a");
   await page.getByRole("button", { name: "Recrear" }).click();
   await expect(page.getByText("1 de 2 piezas, con tu ropa")).toBeVisible();
@@ -174,7 +174,7 @@ test("antes de borrar una prenda se dice en cuántos oufits guardados está, y d
   await detalle.getByRole("button", { name: "Sí, borrar" }).click();
   await expect(detalle).toBeHidden();
 
-  await page.getByRole("link", { name: "Oufits" }).click();
+  await irAOufits(page);
   await page.getByRole("link", { name: /^Oufit del/ }).click();
   await detalle.getByRole("button", { name: /Borraste esta prenda/ }).click();
   const hoja = page.getByRole("dialog", { name: "Elegir una prenda" });

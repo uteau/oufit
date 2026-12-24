@@ -1,4 +1,4 @@
-import { test as base, type Locator } from "@playwright/test";
+import { expect, test as base, type Locator, type Page } from "@playwright/test";
 import { spawn, type ChildProcess } from "node:child_process";
 import { once } from "node:events";
 import { mkdtemp, rm } from "node:fs/promises";
@@ -11,6 +11,13 @@ export { expect } from "@playwright/test";
 /** "Abrigo" y "Vestido" son tipo y también clase: hay que decir de qué grupo es la opción. */
 export const opcion = (donde: Locator, grupo: string, nombre: string) =>
   donde.getByRole("group", { name: grupo }).getByLabel(nombre, { exact: true });
+
+/** Espera a que se abra: el clóset tiene un botón de foto con el mismo nombre, y se la quedaría. */
+export async function irAOufits(page: Page) {
+  const enlace = page.getByRole("link", { name: "Oufits" });
+  await enlace.click();
+  await expect(enlace).toHaveAttribute("aria-current", "page");
+}
 
 export interface App {
   url: string;
