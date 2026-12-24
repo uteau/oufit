@@ -7,11 +7,13 @@ import {
 } from "@/api/contrato";
 import { AccionesDelDetalle } from "./acciones-del-detalle";
 import { BotonDeFoto } from "./boton-de-foto";
+import { CambioDePieza } from "./cambio-de-pieza";
 import {
   abrirOufit, cerrarOufit, direccionDeOufit, estaElOufitAbierto, useOufitAbierto,
 } from "./oufit-abierto";
+import { abrirPieza, cerrarPieza, estaLaPiezaAbierta, usePiezaAbierta } from "./pieza-abierta";
 import { Recorte, useRecorte } from "./recorte";
-import { conMayuscula, cuantasPiezas, cuantasPrendas, diaDe, nombreDe } from "./textos";
+import { conMayuscula, cuantasPiezas, cuantasPrendas, diaDe, nombreConClase } from "./textos";
 import type { UsoDeDescarte } from "./use-descarte";
 import { useDialogo } from "./use-dialogo";
 import type { UsoDeOufits } from "./use-oufits";
@@ -29,6 +31,7 @@ export function SeccionOufits({ oufits: uso, descarte }: PropsSeccion) {
   const guardados = oufits?.guardados ?? [];
   const idAbierto = useOufitAbierto();
   const abierto = guardados.find(({ id }) => id === idAbierto);
+  const piezaAbierta = usePiezaAbierta();
   const titulo = useRef<HTMLHeadingElement>(null);
   const fallo = (id: string) => (errorDeOufit?.id === id ? errorDeOufit.mensaje : null);
 
@@ -41,6 +44,12 @@ export function SeccionOufits({ oufits: uso, descarte }: PropsSeccion) {
     if (anterior.current && !id) titulo.current?.focus();
     anterior.current = id;
   }, [id]);
+
+  function abrirCambio(oufitId: string, posicion: number) {
+    // Un fallo anterior no es de este cambio.
+    uso.olvidarFallos();
+    abrirPieza(oufitId, posicion);
+  }
 
   function elegir(foto: File) {
     if (foto.size > PESO_MAXIMO) return rechazar(MENSAJE_PESO);
@@ -67,7 +76,7 @@ export function SeccionOufits({ oufits: uso, descarte }: PropsSeccion) {
             </button>
           </section>
         )}
-        {oufit && <Oufit key={oufit.id} oufit={oufit} />}
+        {oufit && <Oufit key={oufit.id} oufit={oufit} alTocar={(i) => abrirCambio(oufit.id, i)} />}
         {!oufit && guardados.length > 0 && <Guardados oufits={guardados} titulo={titulo} />}
         {oufits && !oufit && guardados.length === 0 && oufits.sePuedeRecrear && (
           <section className="mensaje">
@@ -146,10 +155,51 @@ export function SeccionOufits({ oufits: uso, descarte }: PropsSeccion) {
           key={abierto.id}
           oufit={abierto}
           error={fallo(abierto.id)}
+          alTocar={(i) => abrirCambio(abierto.id, i)}
           alBorrar={() => uso.borrar(abierto.id)}
         />
       )}
+      {/* Después del oufit guardado: al recargar, se abre encima de él. */}
+      {piezaAbierta && <PiezaAbierta {...piezaAbierta} uso={uso} error={fallo(piezaAbierta.oufit)} />}
     </>
+  );
+}
+
+interface PropsPiezaAbierta {
+  oufit: string;
+  posicion: number;
+  uso: UsoDeOufits;
+  error: string | null;
+}
+
+/** La pieza que indica la dirección, si existe. */
+function PiezaAbierta({ oufit: id, posicion, uso, error }: PropsPiezaAbierta) {
+  const { oufits, guardando, cambiarPieza } = uso;
+  const oufit = [oufits?.sinGuardar, ...(oufits?.guardados ?? [])].find((uno) => uno?.id === id);
+  const pieza = oufit?.piezas[posicion];
+
+  // El oufit se borró en otro dispositivo: sin esto, "atrás" cerraría algo que no se ve.
+  const yaNoEsta = oufits !== null && !pieza;
+  useEffect(() => {
+    if (yaNoEsta) cerrarPieza();
+  }, [yaNoEsta]);
+
+  if (!pieza) return null;
+  return (
+    <CambioDePieza
+      key={`${id}.${posicion}`}
+      oufit={id}
+      posicion={posicion}
+      pieza={pieza}
+      ocupado={guardando}
+      error={error}
+      alCambiar={async (prenda) => {
+        const cambiada = await cambiarPieza(id, posicion, prenda);
+        // Mientras se guardaba, el dueño pudo cerrar la hoja o abrir otra pieza.
+        if (cambiada && estaLaPiezaAbierta(id, posicion)) cerrarPieza();
+        return cambiada;
+      }}
+    />
   );
 }
 
@@ -203,16 +253,17 @@ function Guardados({ oufits, titulo }: PropsGuardados) {
 interface PropsOufitGuardado {
   oufit: OufitJson;
   error: string | null;
+  alTocar: (posicion: number) => void;
   /** Dice si el oufit ya no está. */
   alBorrar: () => Promise<boolean>;
 }
 
-function OufitGuardado({ oufit, error, alBorrar }: PropsOufitGuardado) {
+function OufitGuardado({ oufit, error, alTocar, alBorrar }: PropsOufitGuardado) {
   const dialogo = useDialogo(cerrarOufit);
   return (
     <dialog {...dialogo} className="detalle" aria-label={`Oufit del ${diaDe(oufit.creadoEn)}`}>
       <div className="contenido-oufit">
-        <Oufit oufit={oufit} />
+        <Oufit oufit={oufit} alTocar={alTocar} />
       </div>
       <footer className="barra">
         <p role="alert" className="error">
@@ -280,7 +331,13 @@ function FaltaLaKey() {
   );
 }
 
-function Oufit({ oufit }: { oufit: OufitJson }) {
+interface PropsOufit {
+  oufit: OufitJson;
+  /** Se tocó una pieza para cambiarla, por su lugar en el oufit. */
+  alTocar: (posicion: number) => void;
+}
+
+function Oufit({ oufit, alTocar }: PropsOufit) {
   const { estado, error, inspo, piezas } = oufit;
   const titulo = useId();
   return (
@@ -297,7 +354,7 @@ function Oufit({ oufit }: { oufit: OufitJson }) {
         // Sin viñetas, Safari deja de anunciarla como lista si no se dice el rol.
         <ul className="cuadricula" role="list">
           {piezas.map((pieza, i) => (
-            <Pieza key={i} pieza={pieza} />
+            <Pieza key={i} pieza={pieza} alTocar={() => alTocar(i)} />
           ))}
         </ul>
       )}
@@ -306,30 +363,30 @@ function Oufit({ oufit }: { oufit: OufitJson }) {
   );
 }
 
-function Pieza({ pieza: { prenda, diferencia, hueco } }: { pieza: PiezaJson }) {
-  if (!prenda)
-    return (
-      <li className="prenda hueco">
-        <span className="marco" />
-        <span className="pie">
-          <span className="nombre">{hueco?.texto}</span>
-        </span>
-      </li>
-    );
-  const { clase } = prenda.etiquetas;
-  const nombre = clase ? conMayuscula(clase.valor) : nombreDe(prenda);
+/** Una prenda o un hueco. Es el mismo botón en los dos casos: al cambiarla, el foco sigue ahí. */
+function Pieza({ pieza, alTocar }: { pieza: PiezaJson; alTocar: () => void }) {
+  const { prenda, diferencia, hueco, enLaInspo } = pieza;
   return (
-    <li className="prenda">
-      <span className="marco">
-        <img src={prenda.miniaturas.catalogo ?? prenda.miniaturas.original} alt={nombre} />
-      </span>
-      <span className="pie">
-        {/* El texto de la foto ya lo dice. */}
-        <span className="nombre" aria-hidden="true">
-          {nombre}
+    <li className={prenda ? "prenda" : "prenda hueco"}>
+      <button type="button" onClick={alTocar}>
+        <span className="marco">
+          {prenda && (
+            <img
+              src={prenda.miniaturas.catalogo ?? prenda.miniaturas.original}
+              alt={nombreConClase(prenda)}
+            />
+          )}
         </span>
-        {diferencia && <span>{conMayuscula(diferencia)}</span>}
-      </span>
+        <span className="pie">
+          {/* El texto de la foto ya lo dice. */}
+          <span className="nombre" aria-hidden={prenda ? true : undefined}>
+            {prenda ? nombreConClase(prenda) : hueco?.texto}
+          </span>
+          {diferencia && <span>{conMayuscula(diferencia)}</span>}
+          {hueco && hueco.motivo !== "sin_parecidas" && <span>En la inspo: {enLaInspo}</span>}
+          <span className="cambiar">{prenda ? "Cambiar" : "Elegir una"}</span>
+        </span>
+      </button>
     </li>
   );
 }

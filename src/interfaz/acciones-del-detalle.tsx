@@ -4,17 +4,27 @@ interface PropsAccionesDelDetalle {
   pregunta: string;
   volver: string;
   alVolver: () => void;
+  /** Lo que haya que averiguar para la pregunta. Dice si se pudo: si no, no se pregunta. */
+  antesDePreguntar?: () => Promise<boolean>;
   /** Dice si ya no está. Cerrar el detalle le toca a él. */
   alBorrar: () => Promise<boolean>;
 }
 
 /** Volver o borrar lo que se está viendo, con una pregunta antes de borrarlo. */
 export function AccionesDelDetalle({
-  pregunta, volver, alVolver, alBorrar,
+  pregunta, volver, alVolver, antesDePreguntar, alBorrar,
 }: PropsAccionesDelDetalle) {
-  const [paso, setPaso] = useState<"nada" | "confirmar" | "borrando" | "sin borrar">("nada");
+  const [paso, setPaso] = useState<"nada" | "averiguando" | "confirmar" | "borrando" | "sin borrar">("nada");
 
-  if (paso === "nada" || paso === "sin borrar")
+  async function preguntar() {
+    if (antesDePreguntar) {
+      setPaso("averiguando");
+      if (!(await antesDePreguntar())) return setPaso("nada");
+    }
+    setPaso("confirmar");
+  }
+
+  if (paso === "nada" || paso === "averiguando" || paso === "sin borrar")
     return (
       <div className="acciones">
         <button
@@ -22,7 +32,8 @@ export function AccionesDelDetalle({
           className="boton"
           // Vuelve a estar donde estaba el botón que se tocó para no borrar.
           autoFocus={paso === "sin borrar"}
-          onClick={() => setPaso("confirmar")}
+          aria-disabled={paso === "averiguando"}
+          onClick={paso === "averiguando" ? undefined : () => void preguntar()}
         >
           Borrar
         </button>

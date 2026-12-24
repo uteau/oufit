@@ -12,7 +12,7 @@ import {
 import { coincide, type Filtros } from "./filtros";
 import { reconocerFoto, type Foto, type FormatoDeFoto } from "./foto";
 import { FalloDelFotografo, type Fotografo } from "./fotografo";
-import { crearOufits, type Oufits } from "./oufits";
+import { COLUMNA_OUFITS, crearOufits, type Oufits } from "./oufits";
 
 export type Estado = "procesando" | "lista" | "error";
 export type CualFoto = "original" | "catalogo";
@@ -28,6 +28,8 @@ export interface Prenda {
   /** Si faltan las sugerencias del Etiquetador. Se piden cuando la prenda ya está `lista`. */
   etiquetando: boolean;
   etiquetas: Etiquetas;
+  /** En cuántos oufits guardados está. */
+  oufits: number;
 }
 
 /** La prenda ya se está procesando: hay que esperar a que termine para cambiar sus fotos. */
@@ -95,13 +97,14 @@ interface Fila {
   por_etiquetar: 0 | typeof SUSTITUIR | typeof COMPLETAR;
   /** JSON de `COLUMNA_ETIQUETAS`. */
   etiquetas: string;
+  oufits: number;
 }
 
 /** Lo que se hace con la respuesta del Etiquetador: cambiar las sugerencias o llenar lo vacío. */
 const SUSTITUIR = 1;
 const COMPLETAR = 2;
 
-const PRENDAS = `SELECT prendas.*, ${COLUMNA_ETIQUETAS} FROM prendas`;
+const PRENDAS = `SELECT prendas.*, ${COLUMNA_ETIQUETAS}, ${COLUMNA_OUFITS} FROM prendas`;
 
 const VOLVER_A_PROCESAR =
   "UPDATE prendas SET estado = 'procesando', error = NULL, intentos = 0, por_etiquetar = 0";
@@ -127,6 +130,7 @@ const aPrenda = (fila: Fila): Prenda => ({
   error: fila.estado === "error" ? (fila.error ?? FALLO_SIN_EXPLICAR) : null,
   etiquetando: fila.por_etiquetar !== 0,
   etiquetas: leerEtiquetas(fila.etiquetas),
+  oufits: fila.oufits,
 });
 
 export function abrirCloset({

@@ -36,6 +36,10 @@ _Avoid_: Look, referencia, inspiración
 La combinación de prendas del clóset con la que el dueño recrea una inspo. Se escribe sin "t" por identidad de marca: "un oufit", "tus oufits". Sin artículo, "oufit" es la app.
 _Avoid_: Outfit, look, conjunto
 
+**Pieza**:
+Cada cosa que se ve en una inspo, como un blazer negro, y su lugar en el oufit. Lo ocupa una prenda o es un hueco.
+_Avoid_: Prenda (es la que ocupa ese lugar), elemento, ranura
+
 **Hueco**:
-El lugar de un oufit que ninguna prenda ocupa, porque no hay una lo bastante parecida o porque se borró.
+Una pieza que ninguna prenda ocupa, porque no hay una lo bastante parecida, porque el dueño la quitó o porque se borró.
 _Avoid_: Faltante, vacío

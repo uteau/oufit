@@ -29,8 +29,18 @@ export interface Oufit {
   guardado: boolean;
   /** Vacías hasta que esté `listo`. Las principales primero y los accesorios al final. */
   piezas: Pieza[];
+  /** Si el dueño puso o quitó alguna prenda desde que se recreó. */
+  cambiadoAMano: boolean;
   /** Cuántas prendas no participaron al recrearlo. Cada una cuenta por una sola razón. */
   fuera: { sinFoto: number; sinTipo: number };
+}
+
+/** Las prendas que pueden ocupar una pieza, sin las que ya están en otra del mismo oufit. */
+export interface Opciones {
+  /** Las que se preseleccionaron al recrear, de la más parecida a la menos. */
+  preseleccionadas: Prenda[];
+  /** Las demás de ese tipo, de la más reciente a la más antigua. */
+  resto: Prenda[];
 }
 
 /** Falta el Estilista: no hay key. */
@@ -38,6 +48,9 @@ export class SinEstilista extends Error {}
 
 /** Aún se recrea o falló: no hay un oufit que guardar. */
 export class OufitSinTerminar extends Error {}
+
+/** Su mensaje está en español y se le muestra al dueño tal cual. */
+export class PrendaNoAdmitida extends Error {}
 
 /** Descartar es solo para los que no se guardaron. */
 export class OufitGuardado extends Error {}
@@ -61,6 +74,14 @@ export interface Oufits {
    * Lanza `OufitSinTerminar` si no está `listo`.
    */
   guardar(id: string): Promise<Oufit | null>;
+  /** Qué se puede poner en una pieza. Null si no existe el oufit o la pieza. */
+  opciones(id: string, posicion: number): Opciones | null;
+  /**
+   * Pone esa prenda en una pieza, por su lugar en `piezas`, o la quita si es null. Vale también para
+   * uno guardado, y queda al momento. Devuelve null si no existe el oufit o la pieza.
+   * Lanza `OufitSinTerminar` si no está `listo`, o `PrendaNoAdmitida` si la prenda no puede ir ahí.
+   */
+  cambiarPieza(id: string, posicion: number, prendaId: string | null): Promise<Oufit | null>;
   /** Lo elimina con su inspo, aunque se esté recreando. No toca las prendas. Dice si existía. */
   borrar(id: string): Promise<boolean>;
   /** Como `borrar`, pero lanza `OufitGuardado` si ya se guardó, quizá desde otro dispositivo. */
@@ -99,6 +120,12 @@ const SIN_ROPA =
   "No reconocimos ropa en esta foto. Prueba con otra donde el conjunto se vea mejor.";
 const FALLO_SIN_EXPLICAR = "No pudimos recrear esta inspo. Prueba de nuevo.";
 
+/** Para leer cada prenda con el número de oufits guardados en los que está. */
+export const COLUMNA_OUFITS = `(
+  SELECT COUNT(DISTINCT piezas.oufit_id) FROM piezas JOIN oufits ON oufits.id = piezas.oufit_id
+  WHERE piezas.prenda_id = prendas.id AND oufits.guardado = 1
+) AS oufits`;
+
 /** La tabla `prendas` ya debe existir. */
 function crearTablas(db: DatabaseSync): void {
   db.exec(`
@@ -125,6 +152,7 @@ function crearTablas(db: DatabaseSync): void {
       estampado TEXT,
       prenda_id TEXT REFERENCES prendas (id) ON DELETE SET NULL,
       hueco TEXT CHECK (hueco IN ('sin_parecidas', 'quitada')),
+      a_mano INTEGER NOT NULL DEFAULT 0,
       PRIMARY KEY (oufit_id, posicion),
       CHECK (prenda_id IS NULL OR hueco IS NULL)
     ) STRICT;
@@ -137,7 +165,11 @@ function crearTablas(db: DatabaseSync): void {
       PRIMARY KEY (oufit_id, posicion, orden),
       FOREIGN KEY (oufit_id, posicion) REFERENCES piezas (oufit_id, posicion) ON DELETE CASCADE
     ) STRICT;
+    CREATE INDEX IF NOT EXISTS piezas_por_prenda ON piezas (prenda_id);
   `);
+  // Los primeros oufits se crearon sin esta columna, cuando aún no se podían cambiar.
+  if (!db.prepare("PRAGMA table_info(piezas)").all().some(({ name }) => name === "a_mano"))
+    db.exec("ALTER TABLE piezas ADD COLUMN a_mano INTEGER NOT NULL DEFAULT 0");
 }
 
 /** Los oufits de un dueño. Al crearlo se borran los que quedaron sin guardar. */
@@ -199,6 +231,9 @@ export function crearOufits({
     });
   }
 
+  const cambiadoAMano = (id: string) =>
+    db.prepare("SELECT 1 FROM piezas WHERE oufit_id = ? AND a_mano = 1").get(id) !== undefined;
+
   const aOufit = (fila: Fila): Oufit => ({
     id: fila.id,
     creadoEn: fila.creado_en,
@@ -206,6 +241,7 @@ export function crearOufits({
     error: fila.error,
     guardado: fila.guardado === 1,
     piezas: fila.estado === "listo" ? leerPiezas(fila.id) : [],
+    cambiadoAMano: cambiadoAMano(fila.id),
     fuera: { sinFoto: fila.sin_foto, sinTipo: fila.sin_tipo },
   });
 
@@ -331,6 +367,50 @@ export function crearOufits({
     return fila !== undefined;
   }
 
+  function opciones(id: string, posicion: number): Opciones | null {
+    const fila = buscar(id);
+    const piezas = fila?.estado === "listo" ? leerPiezas(id) : [];
+    const pieza = piezas[posicion];
+    if (!pieza) return null;
+    const enOtra = new Set(piezas.map((otra) => otra !== pieza && otra.prenda?.id));
+    // Una preseleccionada pudo borrarse o cambiar de tipo desde entonces.
+    const sirven = prendas
+      .listar()
+      .filter((prenda) => prenda.etiquetas.tipo?.valor === pieza.vista.tipo && !enOtra.has(prenda.id));
+    const candidatas = db
+      .prepare("SELECT prenda_id FROM candidatas WHERE oufit_id = ? AND posicion = ? ORDER BY orden")
+      .all(id, posicion)
+      .map(({ prenda_id }) => prenda_id);
+    return {
+      preseleccionadas: candidatas.flatMap((una) => sirven.filter((prenda) => prenda.id === una)),
+      resto: sirven.filter((prenda) => !candidatas.includes(prenda.id)),
+    };
+  }
+
+  function cambiarPieza(id: string, posicion: number, prendaId: string | null): Oufit | null {
+    const fila = buscar(id);
+    if (!fila) return null;
+    if (fila.estado !== "listo") throw new OufitSinTerminar();
+    const piezas = leerPiezas(id);
+    const pieza = piezas[posicion];
+    if (!pieza) return null;
+    // Repetir un cambio, quizá desde otro dispositivo, no es otro cambio.
+    if (prendaId === (pieza.prenda?.id ?? null)) return aOufit(fila);
+    if (prendaId !== null) {
+      const { tipo } = pieza.vista;
+      const prenda = prendas.consultar(prendaId);
+      if (!prenda) throw new PrendaNoAdmitida("Esa prenda no está en tu clóset. Elige otra.");
+      if (prenda.etiquetas.tipo?.valor !== tipo)
+        throw new PrendaNoAdmitida(`Aquí solo va una prenda de tipo ${tipo}. Elige otra.`);
+      if (piezas.some((otra) => otra.prenda?.id === prendaId))
+        throw new PrendaNoAdmitida("Esa prenda ya está en este oufit. Elige otra.");
+    }
+    db.prepare(
+      "UPDATE piezas SET prenda_id = ?, hueco = ?, a_mano = 1 WHERE oufit_id = ? AND posicion = ?",
+    ).run(prendaId, prendaId === null ? "quitada" : null, id, posicion);
+    return aOufit(fila);
+  }
+
   async function crear({ bytes, formato }: Foto): Promise<Oufit> {
     for (const fila of filasSinGuardar()) await eliminar(fila);
     const id = randomUUID();
@@ -380,6 +460,10 @@ export function crearOufits({
         db.prepare("UPDATE oufits SET guardado = 1 WHERE id = ?").run(id);
         return aOufit({ ...fila, guardado: 1 });
       }),
+
+    opciones,
+
+    cambiarPieza: (id, posicion, prendaId) => enCola(() => cambiarPieza(id, posicion, prendaId)),
 
     borrar: (id) => enCola(() => borrar(id)),
 

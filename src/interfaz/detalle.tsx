@@ -7,7 +7,7 @@ import { AccionesDelDetalle } from "./acciones-del-detalle";
 import { BotonDeFoto } from "./boton-de-foto";
 import { Opciones } from "./opciones";
 import { cerrarPrenda, estaAbierta, usePrendaAbierta } from "./prenda-abierta";
-import { BUSCANDO_SUGERENCIAS, diaDeSubida, nombreDe } from "./textos";
+import { BUSCANDO_SUGERENCIAS, diaDeSubida, nombreDe, preguntaAlBorrar } from "./textos";
 import { useDialogo } from "./use-dialogo";
 import { type CambioDeFoto, type Correccion, type UsoDelCloset } from "./use-closet";
 
@@ -26,6 +26,7 @@ export function DetalleAbierto({ closet }: { closet: UsoDelCloset }) {
       alReprocesar={() => closet.reprocesar(prenda.id)}
       alReemplazar={(foto) => closet.reemplazarFoto(prenda.id, foto)}
       alCorregir={(correccion) => closet.corregir(prenda.id, correccion)}
+      alContarOufits={() => closet.contarOufits(prenda.id)}
       alBorrar={() => closet.borrar(prenda.id)}
     />
   );
@@ -38,12 +39,14 @@ interface PropsDetalle {
   alReprocesar: () => void;
   alReemplazar: (foto: File) => void;
   alCorregir: (correccion: Correccion) => void;
+  /** Pone al día en cuántos oufits está. Dice si se pudo. */
+  alContarOufits: () => Promise<boolean>;
   /** Dice si la prenda ya no está. */
   alBorrar: () => Promise<boolean>;
 }
 
 function Detalle({
-  prenda, error, cambioDeFoto, alReprocesar, alReemplazar, alCorregir, alBorrar,
+  prenda, error, cambioDeFoto, alReprocesar, alReemplazar, alCorregir, alContarOufits, alBorrar,
 }: PropsDetalle) {
   const ocupada = cambioDeFoto !== undefined || prenda.estado === "procesando";
   const dialogo = useDialogo(cerrarPrenda);
@@ -76,7 +79,8 @@ function Detalle({
           {error}
         </p>
         <AccionesDelDetalle
-          pregunta="¿Borrar esta prenda y todas sus fotos? No se puede deshacer."
+          pregunta={preguntaAlBorrar(prenda)}
+          antesDePreguntar={alContarOufits}
           volver="Volver al clóset"
           alVolver={cerrarPrenda}
           alBorrar={async () => {

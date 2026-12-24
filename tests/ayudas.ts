@@ -183,6 +183,19 @@ export const borrarOufit = (api: Api, id: string) =>
 export const descartar = (api: Api, id: string) =>
   pedir(api, `/api/oufits/${id}?solo=sin-guardar`, { method: "DELETE" });
 
+const ruta = (id: string, pieza: number) => `/api/oufits/${id}/piezas/${pieza}`;
+
+/** Pone esa prenda en la pieza; con null, quita la que haya. */
+export const cambiarPieza = (api: Api, id: string, pieza: number, prenda: unknown) =>
+  pedir(api, ruta(id, pieza), {
+    method: "PUT",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ prenda }),
+  });
+
+export const verOpciones = (api: Api, id: string, pieza: number) =>
+  pedir(api, `${ruta(id, pieza)}/opciones`);
+
 /** Recrea una inspo y guarda el oufit que sale. */
 export async function recrearYGuardar(api: Api): Promise<OufitJson> {
   const { id } = await recrear(api);

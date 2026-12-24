@@ -16,13 +16,16 @@ test("un oufit solo está entre los guardados si se guarda, del más nuevo al m�
   const respuesta = await guardar(api, oufit.id);
 
   expect(respuesta.status).toBe(200);
-  const primero = { ...oufit, guardado: true };
+  const [chaqueta, botas] = oufit.piezas;
+  const primero = {
+    ...oufit, guardado: true, piezas: [{ ...chaqueta, prenda: { ...chaqueta!.prenda, oufits: 1 } }, botas],
+  };
   expect(await respuesta.json()).toEqual(primero);
   expect(await verOufits(api)).toMatchObject({ sinGuardar: null, guardados: [primero] });
 
   const segundo = await recrearYGuardar(api);
   await recrear(api);
-  expect((await verOufits(api)).guardados).toEqual([segundo, primero]);
+  expect((await verOufits(api)).guardados.map(({ id }) => id)).toEqual([segundo.id, primero.id]);
 });
 
 const noEsta = async (api: Api, { id, inspo }: OufitJson) => {
@@ -41,7 +44,7 @@ test("borrar un oufit guardado borra su inspo y no toca las prendas ni los demá
   await noEsta(api, borrado);
   expect((await verOufits(api)).guardados).toEqual([queda]);
   expect(await inspos(carpeta)).toHaveLength(1);
-  expect(await listar(api)).toEqual(prendas);
+  expect(await listar(api)).toEqual(prendas.map((prenda) => ({ ...prenda, oufits: 1 })));
   expect((await borrarOufit(api, borrado.id)).status).toBe(404);
 });
 

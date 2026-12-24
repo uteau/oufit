@@ -45,13 +45,21 @@ const CON_ESTAMPADO: Record<ValorDe<"estampado">, string | null> = {
   "gráfico o logo": "con gráfico o logo", otro: "con estampado",
 };
 
+/** Una pieza como se vio en la inspo: "un blazer negro". */
+export const describirVista = (vista: Vista) => redactar(vista).texto;
+
 /** Qué falta en un hueco: "Te falta un blazer negro". */
-export function loQueFalta({ tipo, clase, color, estampado }: Vista): string {
+export function loQueFalta(vista: Vista): string {
+  const { genero, texto } = redactar(vista);
+  return `${enPlural(genero) ? "Te faltan" : "Te falta"} ${texto}`;
+}
+
+function redactar({ tipo, clase, color, estampado }: Vista): { genero: Genero; texto: string } {
   const [genero, nombre] = clase
     ? [GENERO_DE_CLASE[clase], clase === "joyería" ? clase : `${GENERO_DE_CLASE[clase]} ${clase}`]
     : SIN_CLASE[tipo];
   const rasgos = [nombre, color && colorEn(color, genero), estampado && CON_ESTAMPADO[estampado]];
-  return `${enPlural(genero) ? "Te faltan" : "Te falta"} ${rasgos.filter(Boolean).join(" ")}`;
+  return { genero, texto: rasgos.filter(Boolean).join(" ") };
 }
 
 const enVezDe = <V extends string>(

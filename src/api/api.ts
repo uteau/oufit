@@ -2,12 +2,14 @@ import { PrendaOcupada, type Closet, type CualFoto, type Prenda } from "@/closet
 import { EtiquetaNoAdmitida, leerCambios } from "@/closet/etiquetas";
 import { leerFiltros } from "@/closet/filtros";
 import { FotoNoAdmitida, reducir, TIPOS_DE_FOTO, type Foto } from "@/closet/foto";
-import { OufitGuardado, OufitSinTerminar, SinEstilista, type Oufit } from "@/closet/oufits";
-import { diferenciaCon, loQueFalta } from "@/closet/redaccion";
+import {
+  OufitGuardado, OufitSinTerminar, PrendaNoAdmitida, SinEstilista, type Oufit,
+} from "@/closet/oufits";
+import { describirVista, diferenciaCon, loQueFalta } from "@/closet/redaccion";
 import {
   MENSAJE_FORMATO, MENSAJE_PESO, PESO_MAXIMO,
-  type ErrorJson, type ListaJson, type OufitJson, type OufitsJson, type PorCompletarJson,
-  type PrendaJson,
+  type ErrorJson, type ListaJson, type OpcionesJson, type OufitJson, type OufitsJson,
+  type PorCompletarJson, type PrendaJson,
 } from "./contrato";
 
 /** Lo que el formulario añade alrededor de la foto. */
@@ -22,6 +24,7 @@ export type Api = (peticion: Request) => Promise<Response>;
 const OCUPADA = "Esta prenda ya se está procesando. Espera a que termine.";
 
 const SIN_TERMINAR = "Este oufit aún no está listo para guardarlo.";
+const SIN_TERMINAR_DE_CAMBIAR = "Este oufit aún no está listo para cambiarlo.";
 const YA_GUARDADO = "Ese oufit ya está guardado. Bórralo desde tus oufits.";
 
 /** `?solo=sin-guardar` al borrar un oufit: no lo borra si ya se guardó. */
@@ -52,22 +55,26 @@ function aJson(prenda: Prenda): PrendaJson {
     miniaturas: { original: enMiniatura(original), catalogo: catalogo && enMiniatura(catalogo) },
     etiquetando: prenda.etiquetando,
     etiquetas: prenda.etiquetas,
+    oufits: prenda.oufits,
   };
 }
 
+const HUECOS = { quitada: "Quitaste esta prenda", borrada: "Borraste esta prenda" };
+
 const direccionDeInspo = (id: string) => `/api/oufits/${id}/inspo`;
 
-const oufitAJson = ({ id, creadoEn, estado, error, guardado, piezas, fuera }: Oufit): OufitJson => ({
-  id, creadoEn, estado, error, guardado, fuera,
+const oufitAJson = ({ id, creadoEn, estado, error, guardado, piezas, cambiadoAMano, fuera }: Oufit): OufitJson => ({
+  id, creadoEn, estado, error, guardado, cambiadoAMano, fuera,
   inspo: direccionDeInspo(id),
   miniatura: enMiniatura(direccionDeInspo(id)),
   piezas: piezas.map(({ vista, prenda, hueco }) => ({
     vista,
+    enLaInspo: describirVista(vista),
     prenda: prenda && aJson(prenda),
     diferencia: prenda && diferenciaCon(vista, prenda.etiquetas),
     hueco: hueco && {
       motivo: hueco,
-      texto: hueco === "borrada" ? "Borraste esta prenda" : loQueFalta(vista),
+      texto: hueco === "sin_parecidas" ? loQueFalta(vista) : HUECOS[hueco],
     },
   })),
 });
@@ -196,6 +203,30 @@ export function crearApi(closet: Closet): Api {
     return oufit ? Response.json(oufitAJson(oufit)) : error(404, OUFIT_NO_ESTA);
   }
 
+  function verOpciones(id: string, posicion: number) {
+    const opciones = closet.oufits.opciones(id, posicion);
+    if (!opciones) return error(404, OUFIT_NO_ESTA);
+    return Response.json({
+      preseleccionadas: opciones.preseleccionadas.map(aJson),
+      resto: opciones.resto.map(aJson),
+    } satisfies OpcionesJson);
+  }
+
+  async function cambiarPieza(peticion: Request, id: string, posicion: number) {
+    const datos = (await peticion.json().catch(() => null)) as { prenda?: unknown } | null;
+    const prenda = datos?.prenda;
+    if (prenda !== null && typeof prenda !== "string")
+      return error(400, "Falta decir qué prenda va ahí. Inténtalo de nuevo.");
+    try {
+      const oufit = await closet.oufits.cambiarPieza(id, posicion, prenda);
+      return oufit ? Response.json(oufitAJson(oufit)) : error(404, OUFIT_NO_ESTA);
+    } catch (causa) {
+      if (causa instanceof OufitSinTerminar) return error(409, SIN_TERMINAR_DE_CAMBIAR);
+      if (causa instanceof PrendaNoAdmitida) return error(400, causa.message);
+      throw causa;
+    }
+  }
+
   async function borrarOufit(id: string, soloSinGuardar: boolean) {
     const { oufits } = closet;
     const existia = await (soloSinGuardar ? oufits.descartar(id) : oufits.borrar(id));
@@ -244,6 +275,12 @@ export function crearApi(closet: Closet): Api {
       if (id && parte === "inspo" && metodo === "GET")
         return servirFoto(await closet.oufits.inspo(id), searchParams.has(MINIATURA));
       if (id && parte === "guardado" && metodo === "PUT") return guardarOufit(id);
+    }
+    if (api === "api" && recurso === "oufits" && id && parte === "piezas" && /^\d+$/.test(cual ?? "")) {
+      const posicion = Number(cual);
+      if (resto.length === 0 && metodo === "PUT") return cambiarPieza(peticion, id, posicion);
+      if (resto.length === 1 && resto[0] === "opciones" && metodo === "GET")
+        return verOpciones(id, posicion);
     }
     if (api === "api" && recurso === "etiquetas" && id === "por-completar" && !parte) {
       if (metodo === "GET")

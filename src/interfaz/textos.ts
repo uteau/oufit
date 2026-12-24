@@ -27,6 +27,21 @@ export function nombreDe({ etiquetas }: PrendaJson): string {
   return tipo === "superior" || tipo === "inferior" ? `Prenda ${tipo}` : conMayuscula(tipo);
 }
 
+/** Con su clase, si la tiene: distingue las prendas de un mismo tipo. */
+export const nombreConClase = (prenda: PrendaJson) =>
+  prenda.etiquetas.clase ? conMayuscula(prenda.etiquetas.clase.valor) : nombreDe(prenda);
+
+/** Lo que el dueño debe saber antes de borrar una prenda. */
+export function preguntaAlBorrar({ oufits }: PrendaJson): string {
+  const enOufits =
+    oufits === 0
+      ? ""
+      : oufits === 1
+        ? " Está en 1 oufit guardado, que quedará con un hueco."
+        : ` Está en ${oufits} oufits guardados, que quedarán con un hueco.`;
+  return `¿Borrar esta prenda y todas sus fotos?${enOufits} No se puede deshacer.`;
+}
+
 export const diaDe = (fecha: string) =>
   new Date(fecha).toLocaleDateString("es", { day: "numeric", month: "long" });
 

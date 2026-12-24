@@ -289,6 +289,25 @@ export function useCloset() {
     }
   }
 
+  /**
+   * Pone al día en cuántos oufits está: pudo cambiar en la otra sección o en otro dispositivo.
+   * Dice si se puede seguir con el borrado.
+   */
+  async function contarOufits(id: string): Promise<boolean> {
+    olvidarFallos();
+    try {
+      const { oufits } = await pedirApi<PrendaJson>(`/api/prendas/${id}`, { cache: "no-store" });
+      actualizar((p) => (p.id === id ? { ...p, oufits } : p));
+    } catch (causa) {
+      // Si ya no existe, se sigue: de quitarla de la pantalla se encarga `borrar`.
+      if (estadoDe(causa) !== 404) {
+        avisarDelFallo(id, "No pudimos borrar la prenda.", causa);
+        return false;
+      }
+    }
+    return true;
+  }
+
   /** Dice si la prenda ya no está. */
   async function borrar(id: string): Promise<boolean> {
     olvidarFallos();
@@ -310,6 +329,7 @@ export function useCloset() {
 
   return {
     prendas, subiendo, error, errorDePrenda, cambiosDeFoto, hayPorCompletar,
-    consultarPorCompletar, completar, subir, reintentar, corregir, reprocesar, reemplazarFoto, borrar,
+    consultarPorCompletar, completar, subir, reintentar, corregir, reprocesar, reemplazarFoto, contarOufits,
+    borrar,
   };
 }

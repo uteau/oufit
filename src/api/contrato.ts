@@ -16,21 +16,33 @@ export interface PrendaJson {
   /** Si la IA aún puede sugerir etiquetas para esta foto. La prenda ya está `lista`. */
   etiquetando: boolean;
   etiquetas: Etiquetas;
+  /** En cuántos oufits guardados está. */
+  oufits: number;
 }
 
 export interface ListaJson {
   prendas: PrendaJson[];
 }
 
-/** Una de las dos, `prenda` o `hueco`, siempre es null. */
+/** Se nombra por su lugar en `OufitJson.piezas`. Una de las dos, `prenda` o `hueco`, siempre es null. */
 export interface PiezaJson {
   /** Lo que se vio en la inspo. */
   vista: Vista;
+  /** Lo mismo, para mostrar tal cual: "un blazer negro". */
+  enLaInspo: string;
   prenda: PrendaJson | null;
   /** En qué se aparta la prenda de la inspo, para mostrar tal cual. Null si en nada. */
   diferencia: string | null;
   /** `texto` se muestra tal cual: dice qué falta o qué pasó. */
   hueco: { motivo: MotivoDeHueco; texto: string } | null;
+}
+
+/** Lo que se puede poner en una pieza, sin las prendas que ya están en otra del mismo oufit. */
+export interface OpcionesJson {
+  /** De la más parecida a la menos. */
+  preseleccionadas: PrendaJson[];
+  /** Las demás del mismo tipo. */
+  resto: PrendaJson[];
 }
 
 export interface OufitJson {
@@ -45,6 +57,8 @@ export interface OufitJson {
   miniatura: string;
   /** Vacías hasta que esté `listo`. En el orden en que se muestran. */
   piezas: PiezaJson[];
+  /** Si el dueño puso o quitó alguna prenda desde que se recreó. */
+  cambiadoAMano: boolean;
   /** Cuántas prendas no participaron, y por qué. */
   fuera: { sinFoto: number; sinTipo: number };
 }

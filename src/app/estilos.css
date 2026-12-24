@@ -83,13 +83,29 @@ summary { width: fit-content; padding-block: 10px; cursor: pointer; }
   list-style: none;
 }
 .prenda a { display: block; height: 100%; color: inherit; text-decoration: none; }
+.prenda button {
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  justify-content: flex-start;
+  width: 100%;
+  height: 100%;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  text-align: start;
+  cursor: pointer;
+}
+.prenda button[aria-disabled="true"] { opacity: 0.5; }
 .marco { display: block; aspect-ratio: 3 / 4; background: var(--fondo-foto); }
 .marco img { display: block; width: 100%; height: 100%; object-fit: contain; }
 .prenda[data-estado="procesando"] img { opacity: 0.5; }
 .pie { display: grid; padding: 10px 12px 28px; color: var(--tinta-suave); font-size: 0.875rem; line-height: 1.4; }
 .pie .nombre { color: var(--tinta); font: 400 1.25rem/1.2 var(--revista); }
 .prenda[data-estado="error"] .estado { color: var(--alerta); }
-.incompleta { width: fit-content; border-bottom: 1px solid; color: var(--tinta); }
+.incompleta, .cambiar { width: fit-content; border-bottom: 1px solid; color: var(--tinta); }
 
 /* El resultado de recrear: la inspo arriba y las prendas debajo. */
 .oufit [role="status"], .oufit .error { margin-top: 8px; }
@@ -98,7 +114,7 @@ summary { width: fit-content; padding-block: 10px; cursor: pointer; }
 .fuera { max-width: 34rem; color: var(--tinta-suave); }
 
 .guardados h2 { padding-block: 8px 16px; }
-.guardados h2:focus, .mensaje h2:focus { outline: none; }
+.guardados h2:focus, .mensaje h2:focus, .cambio-de-pieza h2:focus { outline: none; }
 .contenido-oufit { flex: 1; min-height: 0; padding: 20px var(--margen) 28px; overflow-y: auto; }
 
 /* Las acciones quedan al alcance del pulgar. */
@@ -146,7 +162,7 @@ summary { width: fit-content; padding-block: 10px; cursor: pointer; }
   outline-offset: 2px;
 }
 /* Las fotos llegan al borde de la pantalla: por fuera, el foco quedaría cortado. */
-.prenda a:focus-visible { outline-offset: -3px; }
+.prenda a:focus-visible, .prenda button:focus-visible { outline-offset: -3px; }
 
 /* El detalle ocupa toda la pantalla, con sus acciones siempre a la vista. */
 html:has(dialog[open]) { overflow: hidden; }
@@ -261,6 +277,14 @@ html:has(dialog[open]) { overflow: hidden; }
 .hoja::backdrop { background: rgb(0 0 0 / 0.4); }
 .hoja[open] { display: flex; flex-direction: column; }
 .contenido-hoja { flex: 1; min-height: 0; padding: 0 var(--margen) 20px; overflow-y: auto; }
+
+.cambio-de-pieza { padding-top: 20px; }
+.cambio-de-pieza > p { margin-top: 6px; color: var(--tinta-suave); }
+.cambio-de-pieza > .error { color: var(--alerta); }
+.cambio-de-pieza > .boton { width: 100%; margin-top: 12px; }
+/* Más pequeñas que en el clóset: así se ven varias sin desplazarse. */
+.cambio-de-pieza .cuadricula { grid-template-columns: repeat(auto-fill, minmax(110px, 1fr)); }
+.cambio-de-pieza h3 { padding-block: 16px 10px; font: 400 1.25rem/1.2 var(--revista); }
 
 .etiquetas { display: grid; gap: 24px; margin-top: 24px; }
 .opciones { display: flex; flex-wrap: wrap; gap: 8px; min-width: 0; padding: 0; border: 0; }

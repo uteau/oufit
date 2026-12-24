@@ -14,8 +14,10 @@ export function useOufits(activa: boolean) {
   const [oufits, setOufits] = useState<OufitsJson | null>(null);
   const [subiendo, setSubiendo] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  // Se ve junto al oufit: guardarlo, descartarlo o borrarlo falló.
+  // Se ve junto al oufit: guardarlo, cambiarlo, descartarlo o borrarlo falló.
   const [errorDeOufit, setErrorDeOufit] = useState<{ id: string; mensaje: string } | null>(null);
+  // Si se está guardando el oufit o un cambio de sus prendas. De uno en uno: cada respuesta trae el
+  // oufit entero, y una que llegara tarde desharía en la pantalla el cambio siguiente.
   const [guardando, setGuardando] = useState(false);
   // Solo se ve mientras no haya nada que mostrar.
   const [errorAlAbrir, setErrorAlAbrir] = useState<string | null>(null);
@@ -109,6 +111,37 @@ export function useOufits(activa: boolean) {
     }
   }
 
+  /** Pone una prenda en una pieza o, con null, la quita. Dice si se pudo. */
+  async function cambiarPieza(id: string, posicion: number, prenda: string | null): Promise<boolean> {
+    olvidarFallos();
+    setGuardando(true);
+    try {
+      const cambiado = await pedirApi<OufitJson>(`/api/oufits/${id}/piezas/${posicion}`, {
+        method: "PUT",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ prenda }),
+      });
+      const poner = (oufit: OufitJson) => (oufit.id === id ? cambiado : oufit);
+      actualizar((actuales) => ({
+        ...actuales,
+        sinGuardar: actuales.sinGuardar && poner(actuales.sinGuardar),
+        guardados: actuales.guardados.map(poner),
+      }));
+      return true;
+    } catch (causa) {
+      if (estadoDe(causa) === 404) {
+        // Se borró o se sustituyó en otro dispositivo: deja de verse aquí también.
+        actualizar(sinEl(id));
+        setError(mensajeDe(causa));
+      } else setErrorDeOufit({ id, mensaje: mensajeDe(causa) });
+      // La rechazó porque algo cambió en otra parte: se muestra cómo está ahora.
+      if (estadoDe(causa) !== null) await cargar().catch(() => {});
+      return false;
+    } finally {
+      setGuardando(false);
+    }
+  }
+
   /** Dice si ya no hay nada sin guardar que perder. */
   async function descartar(id: string): Promise<boolean> {
     olvidarFallos();
@@ -153,6 +186,6 @@ export function useOufits(activa: boolean) {
 
   return {
     oufits, subiendo, guardando, error, errorDeOufit, errorAlAbrir,
-    avisar: setError, reintentar, recrear, guardar, descartar, borrar,
+    avisar: setError, olvidarFallos, reintentar, recrear, guardar, cambiarPieza, descartar, borrar,
   };
 }

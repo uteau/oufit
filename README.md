@@ -55,6 +55,8 @@ Son como máximo dos peticiones, con la misma key, el mismo modelo y las mismas 
 
 Solo participan las prendas con foto de catálogo y tipo; el oufit dice cuántas quedaron fuera. Cuantas más etiquetas tengan, mejor sale: sin la clase, por ejemplo, un short puede ocupar el lugar de un pantalón.
 
+Toca una prenda o un hueco para elegir otra del mismo tipo, o para quitar la que hay. No gasta cuota: las diferencias se calculan en tu computadora. En un oufit guardado, el cambio queda al momento. Si borras una prenda de tu clóset, sus oufits se conservan con un hueco en su lugar; antes de borrarla, la app dice en cuántos está.
+
 El oufit es temporal hasta que pulsas "Guardar": si no, se borra con su inspo al descartarlo, al recrear otra o al volver a abrir la app. Los guardados quedan en la sección "Oufits", también sin key. Borrar uno borra su inspo y no toca tus prendas; si cambias la foto de una prenda, sus oufits muestran la nueva.
 
 ## Abrirla desde el celular
