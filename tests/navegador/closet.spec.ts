@@ -18,7 +18,7 @@ test("del clóset vacío a una prenda lista, sin recargar, que sigue ahí al rei
 }) => {
   await page.goto(app.url);
   await expect(page.getByText("Tu clóset está vacío")).toBeVisible();
-  await expect(page.getByText("superficie lisa que contraste")).toBeVisible();
+  await expect(page.getByText("superficie de un solo color, sin estampados")).toBeVisible();
   await expect(page.getByLabel("Tomar foto")).toHaveAttribute("capture", "environment");
 
   await elegir(page, await foto(1200, 1600).toBuffer());
