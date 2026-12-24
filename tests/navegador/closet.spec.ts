@@ -266,3 +266,109 @@ test("salir del detalle durante un borrado no cierra otra prenda ni oculta el fa
   await expect(detalle).toBeVisible();
   expect(page.url()).toBe(abierta);
 });
+
+/** Sube una prenda, espera a que esté lista y abre su detalle. */
+async function abrirNueva(page: Page, url: string, buffer: Buffer) {
+  await page.goto(url);
+  await elegir(page, buffer);
+  await expect(page.getByText("Faltan etiquetas")).toBeVisible();
+  await page.getByRole("link", { name: /^Prenda/ }).click();
+  return page.getByRole("dialog");
+}
+
+test("comparar el antes y el después, y cambiar la foto sin perder las etiquetas", async ({
+  page,
+  app,
+}) => {
+  const detalle = await abrirNueva(page, app.url, await foto(1200, 1600).toBuffer());
+  await detalle.getByLabel("Abrigo").check();
+
+  await detalle.getByRole("button", { name: "Comparar con la foto original" }).click();
+  const original = detalle.getByRole("img", { name: "Antes: tu foto" });
+  const catalogo = detalle.getByRole("img", { name: "Después: foto de catálogo" });
+  for (const imagen of [original, catalogo]) await expect(imagen).toBeInViewport({ ratio: 1 });
+  await expect(detalle.getByText("Antes", { exact: true })).toBeVisible();
+  await expect(detalle.getByText("Después", { exact: true })).toBeVisible();
+
+  await detalle.getByText("¿No te convence la foto?").click();
+  await detalle
+    .getByLabel("Elegir otra foto")
+    .setInputFiles({ name: "otra.jpg", mimeType: "image/jpeg", buffer: await foto(800, 600).toBuffer() });
+
+  const ancho = (imagen: typeof original) =>
+    imagen.evaluate((img: HTMLImageElement) => img.naturalWidth);
+  await expect.poll(() => ancho(original)).toBe(800);
+  await expect.poll(() => ancho(catalogo)).toBe(800);
+  await expect(detalle.getByLabel("Abrigo")).toBeChecked();
+  await detalle.getByRole("button", { name: "Ver en grande" }).click();
+  await expect(detalle.getByRole("img", { name: "Abrigo" })).toBeVisible();
+});
+
+test("mientras se vuelve a procesar, lo dice y no deja lanzarlo otra vez", async ({ page, app }) => {
+  const detalle = await abrirNueva(page, app.url, await foto(40, 30).toBuffer());
+  const responder = Promise.withResolvers<void>();
+  await page.route("**/procesamiento", async (ruta) => {
+    await responder.promise;
+    await ruta.continue();
+  });
+  await detalle.getByText("¿No te convence la foto?").click();
+  const reprocesar = detalle.getByRole("button", { name: "Volver a procesar" });
+
+  await reprocesar.click();
+
+  await expect(detalle.getByText("Preparando la foto de catálogo…")).toBeVisible();
+  await expect(reprocesar).toBeDisabled();
+  await expect(detalle.getByLabel("Elegir otra foto")).toBeDisabled();
+  responder.resolve();
+  await expect(detalle.getByText("Preparando la foto de catálogo…")).toBeHidden();
+  await expect(reprocesar).toBeEnabled();
+});
+
+test("si no se puede cambiar la foto, dice por qué y la prenda sigue igual", async ({
+  page,
+  app,
+}) => {
+  const detalle = await abrirNueva(page, app.url, await foto(40, 30).toBuffer());
+  await detalle.getByText("¿No te convence la foto?").click();
+  const otra = detalle.getByLabel("Elegir otra foto");
+
+  await otra.setInputFiles({ name: "a.jpg", mimeType: "image/jpeg", buffer: Buffer.from("no") });
+  await expect(detalle.getByText("no es una foto que podamos usar")).toBeVisible();
+  await otra.setInputFiles({
+    name: "a.jpg", mimeType: "image/jpeg", buffer: Buffer.alloc(21 * 1024 * 1024),
+  });
+  await expect(detalle.getByText("La foto pesa demasiado. El máximo es 20 MB.")).toBeVisible();
+  await expect(otra).toBeEnabled();
+
+  // Si el dueño ya volvió al clóset, el aviso sale ahí.
+  const responder = Promise.withResolvers<void>();
+  await page.route("**/fotos/original", async (ruta) => {
+    await responder.promise;
+    await ruta.abort();
+  });
+  await otra.setInputFiles({
+    name: "a.jpg", mimeType: "image/jpeg", buffer: await foto(40, 30).toBuffer(),
+  });
+  await expect(detalle.getByText("Subiendo tu foto…")).toBeVisible();
+  await page.goBack();
+  await expect(detalle).toBeHidden();
+  responder.resolve();
+  await expect(page.getByText(/No pudimos cambiar la foto/)).toBeVisible();
+});
+
+test("reprocesar una prenda borrada en otro dispositivo lo dice y la quita de la pantalla", async ({
+  page,
+  app,
+}) => {
+  const detalle = await abrirNueva(page, app.url, await foto(40, 30).toBuffer());
+  const id = new URL(page.url()).searchParams.get("prenda");
+  await page.request.delete(`${app.url}/api/prendas/${id}`);
+
+  await detalle.getByText("¿No te convence la foto?").click();
+  await detalle.getByRole("button", { name: "Volver a procesar" }).click();
+
+  await expect(detalle).toBeHidden();
+  await expect(page.getByText("No encontramos esa prenda.")).toBeVisible();
+  await expect(page.getByText("Tu clóset está vacío")).toBeVisible();
+  expect(new URL(page.url()).search).toBe("");
+});

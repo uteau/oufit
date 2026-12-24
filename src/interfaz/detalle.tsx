@@ -3,9 +3,10 @@
 import { useLayoutEffect, useRef, useState, type SyntheticEvent } from "react";
 import type { PrendaJson } from "@/api/contrato";
 import { admiteVarios, VALORES, type Campo, type ValorDe } from "@/closet/etiquetas";
+import { BotonDeFoto } from "./boton-de-foto";
 import { cerrarPrenda, estaAbierta, usePrendaAbierta } from "./prenda-abierta";
 import { conMayuscula, diaDeSubida, nombreDe } from "./textos";
-import { fotoDe, type Correccion, type UsoDelCloset } from "./use-closet";
+import { fotoDe, type CambioDeFoto, type Correccion, type UsoDelCloset } from "./use-closet";
 
 /** El detalle de la prenda que indica la dirección, si existe. */
 export function DetalleAbierto({ closet }: { closet: UsoDelCloset }) {
@@ -18,6 +19,9 @@ export function DetalleAbierto({ closet }: { closet: UsoDelCloset }) {
       key={prenda.id}
       prenda={prenda}
       error={errorDePrenda?.id === prenda.id ? errorDePrenda.mensaje : null}
+      cambioDeFoto={closet.cambiosDeFoto[prenda.id]}
+      alReprocesar={() => closet.reprocesar(prenda.id)}
+      alReemplazar={(foto) => closet.reemplazarFoto(prenda.id, foto)}
       alCorregir={(correccion) => closet.corregir(prenda.id, correccion)}
       alBorrar={() => closet.borrar(prenda.id)}
     />
@@ -27,12 +31,18 @@ export function DetalleAbierto({ closet }: { closet: UsoDelCloset }) {
 interface PropsDetalle {
   prenda: PrendaJson;
   error: string | null;
+  cambioDeFoto: CambioDeFoto | undefined;
+  alReprocesar: () => void;
+  alReemplazar: (foto: File) => void;
   alCorregir: (correccion: Correccion) => void;
   /** Dice si la prenda ya no está. */
   alBorrar: () => Promise<boolean>;
 }
 
-function Detalle({ prenda, error, alCorregir, alBorrar }: PropsDetalle) {
+function Detalle({
+  prenda, error, cambioDeFoto, alReprocesar, alReemplazar, alCorregir, alBorrar,
+}: PropsDetalle) {
+  const ocupada = cambioDeFoto !== undefined || prenda.estado === "procesando";
   const dialogo = useRef<HTMLDialogElement>(null);
   useLayoutEffect(() => {
     const abierto = dialogo.current!;
@@ -62,14 +72,22 @@ function Detalle({ prenda, error, alCorregir, alBorrar }: PropsDetalle) {
       onClose={alCerrarse}
     >
       <div className="contenido-detalle">
-        <div className="foto-detalle" data-estado={prenda.estado}>
-          <img src={fotoDe(prenda)} alt={nombreDe(prenda)} />
-        </div>
+        <Fotos prenda={prenda} ocupada={ocupada} />
         <div className="datos-detalle">
           <h2 id="titulo-detalle">{nombreDe(prenda)}</h2>
           <p className="subida">Subida el {diaDeSubida(prenda)}</p>
-          {prenda.estado === "procesando" && <p role="status">Preparando la foto de catálogo…</p>}
-          {prenda.error && <p className="error">{prenda.error}</p>}
+          {ocupada && (
+            <p role="status">
+              {cambioDeFoto === "subiendo" ? "Subiendo tu foto…" : "Preparando la foto de catálogo…"}
+            </p>
+          )}
+          {prenda.error && !ocupada && <p className="error">{prenda.error}</p>}
+          <CambiarFoto
+            conError={prenda.estado === "error"}
+            ocupada={ocupada}
+            alReprocesar={alReprocesar}
+            alReemplazar={alReemplazar}
+          />
           <Etiquetas prenda={prenda} alCorregir={alCorregir} />
         </div>
       </div>
@@ -80,6 +98,68 @@ function Detalle({ prenda, error, alCorregir, alBorrar }: PropsDetalle) {
         <AccionesDelDetalle id={prenda.id} alBorrar={alBorrar} />
       </footer>
     </dialog>
+  );
+}
+
+/** La foto en grande, con la original en una esquina; al tocarla, las dos lado a lado. */
+function Fotos({ prenda, ocupada }: { prenda: PrendaJson; ocupada: boolean }) {
+  const [comparando, setComparando] = useState(false);
+  const { original, catalogo } = prenda.fotos;
+
+  if (!catalogo || !comparando)
+    return (
+      <div className="foto-detalle" data-ocupada={ocupada}>
+        <img src={fotoDe(prenda)} alt={nombreDe(prenda)} />
+        {catalogo && (
+          <button
+            type="button"
+            className="miniatura"
+            aria-label="Comparar con la foto original"
+            onClick={() => setComparando(true)}
+          >
+            <img src={original} alt="" />
+            <span>Antes</span>
+          </button>
+        )}
+      </div>
+    );
+
+  return (
+    <div className="foto-detalle comparacion" data-ocupada={ocupada}>
+      <figure>
+        <figcaption>Antes</figcaption>
+        <img src={original} alt="Antes: tu foto" />
+      </figure>
+      <figure>
+        <figcaption>Después</figcaption>
+        <img src={catalogo} alt="Después: foto de catálogo" />
+      </figure>
+      <button type="button" className="boton" autoFocus onClick={() => setComparando(false)}>
+        Ver en grande
+      </button>
+    </div>
+  );
+}
+
+interface PropsCambiarFoto extends Pick<PropsDetalle, "alReprocesar" | "alReemplazar"> {
+  conError: boolean;
+  ocupada: boolean;
+}
+
+function CambiarFoto({ conError, ocupada, alReprocesar, alReemplazar }: PropsCambiarFoto) {
+  return (
+    // Con un error, lo que toca es arreglar la foto: se muestra ya abierto.
+    <details className="ayuda cambiar-foto" open={conError}>
+      <summary>¿No te convence la foto?</summary>
+      <p>Tus etiquetas se conservan. Si cambias la foto, la anterior se borra.</p>
+      <button type="button" className="boton" disabled={ocupada} onClick={alReprocesar}>
+        Volver a procesar
+      </button>
+      <div className="acciones">
+        <BotonDeFoto texto="Tomar otra foto" camara inactivo={ocupada} alElegir={alReemplazar} />
+        <BotonDeFoto texto="Elegir otra foto" inactivo={ocupada} alElegir={alReemplazar} />
+      </div>
+    </details>
   );
 }
 

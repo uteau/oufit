@@ -1,7 +1,8 @@
 "use client";
 
-import { Suspense, type ChangeEvent, type MouseEvent } from "react";
+import { Suspense, type MouseEvent } from "react";
 import type { PrendaJson } from "@/api/contrato";
+import { BotonDeFoto } from "./boton-de-foto";
 import { DetalleAbierto } from "./detalle";
 import { abrirPrenda, direccionDe } from "./prenda-abierta";
 import { diaDeSubida, estaIncompleta, nombreDe } from "./textos";
@@ -106,35 +107,5 @@ function Prenda({ prenda }: { prenda: PrendaJson }) {
         )}
       </a>
     </li>
-  );
-}
-
-interface PropsBotonDeFoto {
-  texto: string;
-  camara?: boolean;
-  principal?: boolean;
-  inactivo: boolean;
-  alElegir: (foto: File) => void;
-}
-
-function BotonDeFoto({ texto, camara, principal, inactivo, alElegir }: PropsBotonDeFoto) {
-  function elegir(evento: ChangeEvent<HTMLInputElement>) {
-    const foto = evento.target.files?.[0];
-    // Vaciarlo permite volver a elegir la misma foto tras un error.
-    evento.target.value = "";
-    if (foto) alElegir(foto);
-  }
-  return (
-    <label className={principal ? "boton principal" : "boton"}>
-      {texto}
-      {/* Nombrar los formatos hace que el iPhone convierta sus fotos HEIC a JPG al elegirlas. */}
-      <input
-        type="file"
-        accept="image/jpeg,image/png,image/webp"
-        capture={camara ? "environment" : undefined}
-        disabled={inactivo}
-        onChange={elegir}
-      />
-    </label>
   );
 }

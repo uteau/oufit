@@ -67,6 +67,19 @@ export const corregir = (api: Api, id: string, cambios: unknown) =>
 export const borrar = (api: Api, id: string) =>
   pedir(api, `/api/prendas/${id}`, { method: "DELETE" });
 
+export const reprocesar = (api: Api, id: string) =>
+  pedir(api, `/api/prendas/${id}/procesamiento`, { method: "POST" });
+
+export function reemplazar(api: Api, id: string, foto: Uint8Array<ArrayBuffer>) {
+  const cuerpo = new FormData();
+  cuerpo.set("foto", new File([foto], "otra.jpg", { type: "image/jpeg" }));
+  return pedir(api, `/api/prendas/${id}/fotos/original`, { method: "PUT", body: cuerpo });
+}
+
+/** Los bytes de una foto, tal como los sirve la API. */
+export const descargar = async (api: Api, ruta: string) =>
+  new Uint8Array(await (await pedir(api, ruta)).arrayBuffer());
+
 export async function listar(api: Api): Promise<PrendaJson[]> {
   return ((await (await pedir(api, "/api/prendas")).json()) as { prendas: PrendaJson[] }).prendas;
 }

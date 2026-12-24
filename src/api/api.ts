@@ -1,4 +1,4 @@
-import type { Closet, CualFoto, Prenda } from "@/closet/closet";
+import { PrendaOcupada, type Closet, type CualFoto, type Prenda } from "@/closet/closet";
 import { EtiquetaNoAdmitida, leerCambios } from "@/closet/etiquetas";
 import { FotoNoAdmitida, TIPOS_DE_FOTO } from "@/closet/foto";
 import { MENSAJE_PESO, PESO_MAXIMO, type ErrorJson, type ListaJson, type PrendaJson } from "./contrato";
@@ -10,14 +10,23 @@ const NO_ESTA = "No encontramos esa prenda.";
 
 export type Api = (peticion: Request) => Promise<Response>;
 
+const OCUPADA = "Esta prenda ya se está procesando. Espera a que termine.";
+
+/** La versión hace que el navegador no muestre una foto vieja que guardó en su caché. */
+const direccionDeFoto = (id: string, cual: CualFoto, version: string) =>
+  `/api/prendas/${id}/fotos/${cual}${version && `?v=${version}`}`;
+
 const aJson = (prenda: Prenda): PrendaJson => ({
   id: prenda.id,
   creadaEn: prenda.creadaEn,
   estado: prenda.estado,
   error: prenda.error,
   fotos: {
-    original: `/api/prendas/${prenda.id}/fotos/original`,
-    catalogo: prenda.tieneCatalogo ? `/api/prendas/${prenda.id}/fotos/catalogo` : null,
+    original: direccionDeFoto(prenda.id, "original", prenda.versiones.original),
+    catalogo:
+      prenda.versiones.catalogo === null
+        ? null
+        : direccionDeFoto(prenda.id, "catalogo", prenda.versiones.catalogo),
   },
   etiquetas: prenda.etiquetas,
 });
@@ -51,7 +60,12 @@ async function leerFormulario(peticion: Request): Promise<FormData | "pesa demas
 
 /** La API HTTP de oufit sobre un clóset. No depende de Next.js. */
 export function crearApi(closet: Closet): Api {
-  async function subir(peticion: Request) {
+  /** Responde con la prenda que `guardar` devuelve para la foto recibida, o explica qué falló. */
+  async function recibirFoto(
+    peticion: Request,
+    estado: number,
+    guardar: (bytes: Uint8Array<ArrayBuffer>) => Promise<Prenda | null>,
+  ) {
     const formulario = await leerFormulario(peticion);
     if (formulario === "pesa demasiado") return error(413, MENSAJE_PESO);
     const foto = formulario?.get("foto");
@@ -59,8 +73,8 @@ export function crearApi(closet: Closet): Api {
     if (foto.size > PESO_MAXIMO) return error(413, MENSAJE_PESO);
 
     try {
-      const prenda = await closet.agregar(new Uint8Array(await foto.arrayBuffer()));
-      return Response.json(aJson(prenda), { status: 201 });
+      const prenda = await guardar(new Uint8Array(await foto.arrayBuffer()));
+      return prenda ? Response.json(aJson(prenda), { status: estado }) : error(404, NO_ESTA);
     } catch (causa) {
       if (!(causa instanceof FotoNoAdmitida)) throw causa;
       return error(
@@ -91,6 +105,12 @@ export function crearApi(closet: Closet): Api {
     }
   }
 
+  /** Responde sin esperar a que la prenda termine de procesarse. */
+  function reprocesar(id: string) {
+    const prenda = closet.reprocesar(id);
+    return prenda ? Response.json(aJson(prenda), { status: 202 }) : error(404, NO_ESTA);
+  }
+
   async function borrar(id: string) {
     return (await closet.borrar(id)) ? new Response(null, { status: 204 }) : error(404, NO_ESTA);
   }
@@ -114,13 +134,16 @@ export function crearApi(closet: Closet): Api {
       .slice(1);
 
     if (api === "api" && recurso === "prendas" && resto.length === 0) {
-      if (!id && metodo === "POST") return subir(peticion);
+      if (!id && metodo === "POST") return recibirFoto(peticion, 201, (bytes) => closet.agregar(bytes));
       if (!id && metodo === "GET") return listar();
       if (id && !parte && metodo === "GET") return consultar(id);
       if (id && !parte && metodo === "DELETE") return borrar(id);
       if (id && parte === "fotos" && metodo === "GET" && (cual === "original" || cual === "catalogo"))
         return servirFoto(id, cual);
+      if (id && parte === "fotos" && cual === "original" && metodo === "PUT")
+        return recibirFoto(peticion, 202, (bytes) => closet.reemplazarFoto(id, bytes));
       if (id && parte === "etiquetas" && !cual && metodo === "PATCH") return corregir(peticion, id);
+      if (id && parte === "procesamiento" && !cual && metodo === "POST") return reprocesar(id);
     }
     return error(404, "Esa dirección no existe.");
   }
@@ -129,6 +152,7 @@ export function crearApi(closet: Closet): Api {
     try {
       return await atender(peticion);
     } catch (causa) {
+      if (causa instanceof PrendaOcupada) return error(409, OCUPADA);
       console.error("Fallo inesperado en la API", causa);
       return error(500, "Algo falló en oufit. Inténtalo de nuevo.");
     }

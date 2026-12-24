@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { mkdirSync } from "node:fs";
-import { mkdir, readFile, rm, writeFile } from "node:fs/promises";
-import { extname, join } from "node:path";
+import { mkdir, readdir, readFile, rm, writeFile } from "node:fs/promises";
+import { basename, extname, join, parse } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import type { Etiquetador } from "./etiquetador";
 import type { CambiosDeEtiquetas, Etiquetas } from "./etiquetas";
@@ -18,11 +18,15 @@ export interface Prenda {
   id: string;
   creadaEn: string;
   estado: Estado;
-  tieneCatalogo: boolean;
+  /** Cambian cuando cambia la foto. La de catálogo es null si aún no existe. */
+  versiones: { original: string; catalogo: string | null };
   /** Qué falló, en español. Solo existe en el estado `error`. */
   error: string | null;
   etiquetas: Etiquetas;
 }
+
+/** La prenda ya se está procesando: hay que esperar a que termine para cambiar sus fotos. */
+export class PrendaOcupada extends Error {}
 
 export interface OpcionesCloset {
   /** Carpeta donde viven la base de datos y las fotos. */
@@ -45,6 +49,16 @@ export interface Closet {
   foto(id: string, cual: CualFoto): Promise<Foto | null>;
   /** Fija etiquetas en nombre del dueño. Devuelve null si la prenda no existe. */
   corregir(id: string, cambios: CambiosDeEtiquetas): Prenda | null;
+  /**
+   * Repite la foto de catálogo a partir de la original; la anterior se ve hasta que haya otra.
+   * Devuelve null si la prenda no existe. Lanza `PrendaOcupada` si ya se está procesando.
+   */
+  reprocesar(id: string): Prenda | null;
+  /**
+   * Cambia la foto original y rehace la de catálogo. Las fotos anteriores se borran.
+   * Falla como `reprocesar`, y lanza `FotoNoAdmitida` como `agregar`.
+   */
+  reemplazarFoto(id: string, bytes: Uint8Array<ArrayBuffer>): Promise<Prenda | null>;
   /** Elimina la prenda y todas sus fotos, aunque se esté procesando. Dice si existía. */
   borrar(id: string): Promise<boolean>;
   /** No espera al procesamiento en curso: se retoma en la próxima apertura. */
@@ -66,6 +80,9 @@ interface Fila {
 
 const PRENDAS = `SELECT prendas.*, ${COLUMNA_ETIQUETAS} FROM prendas`;
 
+const VOLVER_A_PROCESAR =
+  "UPDATE prendas SET estado = 'procesando', error = NULL, intentos = 0";
+
 const FALLO_SIN_EXPLICAR =
   "No pudimos preparar la foto de catálogo. Tu foto original está guardada.";
 /** Si la app se cierra tantas veces con la misma foto a medias, esa foto es la causa probable. */
@@ -73,11 +90,17 @@ const INTENTOS_MAXIMOS = 3;
 const DEMASIADOS_INTENTOS =
   "oufit se cerró varias veces mientras preparaba esta foto. Puede que a la computadora le falte memoria. Tu foto original está guardada.";
 
+/** Cada foto se guarda con un nombre nuevo. Las prendas antiguas usan el nombre sin versión. */
+const versionDe = (archivo: string) => parse(archivo).name.split("-")[1] ?? "";
+
 const aPrenda = (fila: Fila): Prenda => ({
   id: fila.id,
   creadaEn: fila.creada_en,
   estado: fila.estado,
-  tieneCatalogo: fila.foto_catalogo !== null,
+  versiones: {
+    original: versionDe(fila.foto_original),
+    catalogo: fila.foto_catalogo && versionDe(fila.foto_catalogo),
+  },
   error: fila.estado === "error" ? (fila.error ?? FALLO_SIN_EXPLICAR) : null,
   etiquetas: leerEtiquetas(fila.etiquetas),
 });
@@ -113,7 +136,7 @@ export function abrirCloset({ carpeta, duenoId, fotografo, etiquetador }: Opcion
       | undefined;
 
   async function guardarFoto(id: string, cual: CualFoto, foto: Foto): Promise<string> {
-    const archivo = join(id, `${cual}.${foto.formato}`);
+    const archivo = join(id, `${cual}-${randomUUID().slice(0, 8)}.${foto.formato}`);
     await mkdir(join(carpetaFotos, id), { recursive: true });
     await writeFile(join(carpetaFotos, archivo), foto.bytes);
     return archivo;
@@ -126,32 +149,57 @@ export function abrirCloset({ carpeta, duenoId, fotografo, etiquetador }: Opcion
     };
   }
 
+  /** Borra las fotos que la prenda dejó de usar. Si falla, se reintenta al volver a procesarla. */
+  async function quitarFotosViejas(id: string): Promise<void> {
+    const fila = buscar(id);
+    if (!fila) return;
+    const enUso = [fila.foto_original, fila.foto_catalogo ?? ""].map((archivo) => basename(archivo));
+    try {
+      for (const archivo of await readdir(join(carpetaFotos, id)))
+        if (/^(original|catalogo)[-.]/.test(archivo) && !enUso.includes(archivo))
+          await rm(join(carpetaFotos, id, archivo), { force: true });
+    } catch (causa) {
+      console.error(`No se pudieron quitar las fotos viejas de la prenda ${id}`, causa);
+    }
+  }
+
   // Borrar puede coincidir con el procesamiento, que escribe en la misma carpeta.
   const borrando = new Map<string, Promise<void>>();
-  let escritura: Promise<unknown> = Promise.resolve();
+  let escrituras: Promise<unknown> = Promise.resolve();
+  /** Como `guardarFoto`, para una prenda que ya existe: quien borra espera a que termine. */
+  function guardarOtraFoto(id: string, cual: CualFoto, foto: Foto): Promise<string> {
+    const guardado = guardarFoto(id, cual, foto);
+    escrituras = Promise.allSettled([escrituras, guardado]);
+    return guardado;
+  }
+  /** Prendas cuya foto original se está cambiando. Aún no están en `procesando`. */
+  const reemplazando = new Set<string>();
   /** Si ya no tiene sentido seguir procesando la prenda. */
   const abandonada = (id: string) => cerrado || borrando.has(id) || !buscar(id);
 
-  async function procesar(id: string, archivoOriginal: string): Promise<void> {
-    if (abandonada(id)) return;
+  async function procesar(id: string): Promise<void> {
+    const fila = cerrado ? undefined : buscar(id);
+    if (!fila || abandonada(id)) return;
     // Se anota antes de empezar: si falta memoria, el sistema cierra la app sin avisar.
     db.prepare("UPDATE prendas SET intentos = intentos + 1 WHERE id = ? AND dueno_id = ?").run(
       id,
       duenoId,
     );
     let estado: Estado = "lista";
-    let catalogo: string | null = null;
     let error: string | null = null;
     try {
-      const original = await leerFoto(archivoOriginal);
+      const original = await leerFoto(fila.foto_original);
       const foto = await fotografo.fotografiar(original);
       // Entre esta comprobación y el inicio de la escritura no debe haber ninguna espera:
       // así `borrar` siempre ve la escritura en curso, o esta ya no empieza.
       if (abandonada(id)) return;
-      const guardado = guardarFoto(id, "catalogo", foto);
-      escritura = guardado.catch(() => {});
-      catalogo = await guardado;
+      const catalogo = await guardarOtraFoto(id, "catalogo", foto);
       if (abandonada(id)) return;
+      db.prepare("UPDATE prendas SET foto_catalogo = ? WHERE id = ? AND dueno_id = ?").run(
+        catalogo,
+        id,
+        duenoId,
+      );
       // Las etiquetas son opcionales: si el Etiquetador falla, la prenda termina igual.
       try {
         const sugerencias = await etiquetador.sugerir(original);
@@ -165,24 +213,30 @@ export function abrirCloset({ carpeta, duenoId, fotografo, etiquetador }: Opcion
       estado = "error";
       if (causa instanceof FalloDelFotografo) error = causa.message;
     }
+    if (abandonada(id)) return;
+    // Antes de darla por terminada: si la app se cierra aquí, al abrirla se retoma y se completa.
+    await quitarFotosViejas(id);
     if (cerrado) return;
-    db.prepare(
-      "UPDATE prendas SET estado = ?, foto_catalogo = ?, error = ? WHERE id = ? AND dueno_id = ?",
-    ).run(estado, catalogo, error, id, duenoId);
+    db.prepare("UPDATE prendas SET estado = ?, error = ? WHERE id = ? AND dueno_id = ?").run(
+      estado,
+      error,
+      id,
+      duenoId,
+    );
   }
 
-  async function procesarHastaTerminar(id: string, archivoOriginal: string): Promise<void> {
-    await procesar(id, archivoOriginal);
+  async function procesarHastaTerminar(id: string): Promise<void> {
+    await procesar(id);
     // Un borrado la interrumpe. Si ese borrado falla, la prenda sigue ahí y hay que retomarla.
     await borrando.get(id)?.catch(() => {});
-    if (!cerrado && buscar(id)?.estado === "procesando") encolar(id, archivoOriginal);
+    if (!cerrado && buscar(id)?.estado === "procesando") encolar(id);
   }
 
   // Las fotos se procesan de una en una. Lo que quede a medias al cerrar se retoma al abrir.
   let cola = Promise.resolve();
-  function encolar(id: string, archivoOriginal: string): void {
+  function encolar(id: string): void {
     cola = cola
-      .then(() => (cerrado ? undefined : procesarHastaTerminar(id, archivoOriginal)))
+      .then(() => (cerrado ? undefined : procesarHastaTerminar(id)))
       .catch((causa) => console.error(`No se pudo guardar el estado de la prenda ${id}`, causa));
   }
 
@@ -190,15 +244,23 @@ export function abrirCloset({ carpeta, duenoId, fotografo, etiquetador }: Opcion
     "UPDATE prendas SET estado = 'error', error = ? WHERE dueno_id = ? AND estado = 'procesando' AND intentos >= ?",
   ).run(DEMASIADOS_INTENTOS, duenoId, INTENTOS_MAXIMOS);
   const pendientes = db
-    .prepare("SELECT id, foto_original FROM prendas WHERE dueno_id = ? AND estado = 'procesando' ORDER BY creada_en")
-    .all(duenoId) as unknown as Pick<Fila, "id" | "foto_original">[];
-  for (const { id, foto_original } of pendientes) encolar(id, foto_original);
+    .prepare("SELECT id FROM prendas WHERE dueno_id = ? AND estado = 'procesando' ORDER BY creada_en")
+    .all(duenoId) as unknown as Pick<Fila, "id">[];
+  for (const { id } of pendientes) encolar(id);
 
   async function eliminar(id: string): Promise<void> {
-    await escritura;
+    await escrituras;
     // Primero los archivos: si algo falla, la prenda sigue ahí y se puede volver a borrar.
     await rm(join(carpetaFotos, id), { recursive: true, force: true });
     db.prepare("DELETE FROM prendas WHERE id = ? AND dueno_id = ?").run(id, duenoId);
+  }
+
+  /** Si la prenda existe. Lanza `PrendaOcupada` si sus fotos ya están cambiando. */
+  function sePuedeCambiar(id: string): boolean {
+    const fila = buscar(id);
+    if (!fila || borrando.has(id)) return false;
+    if (fila.estado === "procesando" || reemplazando.has(id)) throw new PrendaOcupada();
+    return true;
   }
 
   return {
@@ -215,7 +277,7 @@ export function abrirCloset({ carpeta, duenoId, fotografo, etiquetador }: Opcion
         throw causa;
       }
       const creada = aPrenda(buscar(id)!);
-      encolar(id, archivo);
+      encolar(id);
       return creada;
     },
 
@@ -232,15 +294,52 @@ export function abrirCloset({ carpeta, duenoId, fotografo, etiquetador }: Opcion
     },
 
     async foto(id, cual) {
-      const fila = buscar(id);
-      const archivo = cual === "original" ? fila?.foto_original : fila?.foto_catalogo;
-      return archivo ? leerFoto(archivo) : null;
+      const archivoActual = () => buscar(id)?.[`foto_${cual}`];
+      for (;;) {
+        const archivo = archivoActual();
+        if (!archivo) return null;
+        try {
+          return await leerFoto(archivo);
+        } catch (causa) {
+          // Pudo borrarse al cambiar de foto, justo antes de leerla: se sirve la nueva.
+          if (archivoActual() === archivo) throw causa;
+        }
+      }
     },
 
     corregir(id, cambios) {
       if (!buscar(id)) return null;
       fijarEtiquetas(db, id, cambios, "dueno");
       return aPrenda(buscar(id)!);
+    },
+
+    reprocesar(id) {
+      if (!sePuedeCambiar(id)) return null;
+      db.prepare(`${VOLVER_A_PROCESAR} WHERE id = ? AND dueno_id = ?`).run(id, duenoId);
+      encolar(id);
+      return aPrenda(buscar(id)!);
+    },
+
+    async reemplazarFoto(id, bytes) {
+      if (!sePuedeCambiar(id)) return null;
+      const original = await reconocerFoto(bytes);
+      // Mientras se abría la foto, la prenda pudo cambiar. Desde aquí no hay esperas hasta
+      // reservarla y empezar a escribir.
+      if (!sePuedeCambiar(id)) return null;
+      reemplazando.add(id);
+      try {
+        const archivo = await guardarOtraFoto(id, "original", original);
+        if (abandonada(id)) return null;
+        db.prepare(
+          `${VOLVER_A_PROCESAR}, foto_original = ?, foto_catalogo = NULL WHERE id = ? AND dueno_id = ?`,
+        ).run(archivo, id, duenoId);
+        const cambiada = aPrenda(buscar(id)!);
+        await quitarFotosViejas(id);
+        encolar(id);
+        return cambiada;
+      } finally {
+        reemplazando.delete(id);
+      }
     },
 
     async borrar(id) {

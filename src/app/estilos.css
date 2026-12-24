@@ -110,7 +110,7 @@ main { flex: 1; padding: 0 var(--margen) 24px; }
 .boton input { position: absolute; inset: 0; width: 100%; opacity: 0; cursor: pointer; }
 .boton:disabled, .boton:has(:disabled) { opacity: 0.5; }
 .boton.peligro { border-color: var(--alerta); background: var(--alerta); color: var(--papel); }
-.boton:focus-visible, .prenda a:focus-visible, .opcion:has(:focus-visible), .boton:has(:focus-visible), summary:focus-visible {
+.boton:focus-visible, .miniatura:focus-visible, .prenda a:focus-visible, .opcion:has(:focus-visible), .boton:has(:focus-visible), summary:focus-visible {
   outline: 3px solid #2f6fde;
   outline-offset: 2px;
 }
@@ -130,9 +130,31 @@ html:has(dialog[open]) { overflow: hidden; }
 .detalle[open] { display: flex; flex-direction: column; }
 .contenido-detalle { flex: 1; min-height: 0; overflow-y: auto; }
 /* Deja asomar las etiquetas: así se entiende que hay más abajo. */
-.foto-detalle { height: 56dvh; background: var(--fondo-foto); }
+.foto-detalle { position: relative; height: 56dvh; background: var(--fondo-foto); }
 .foto-detalle img { display: block; width: 100%; height: 100%; object-fit: contain; }
-.foto-detalle[data-estado="procesando"] img { opacity: 0.5; }
+.foto-detalle[data-ocupada="true"] img { opacity: 0.5; }
+.miniatura {
+  position: absolute;
+  bottom: 12px;
+  left: 12px;
+  width: 76px;
+  padding: 0;
+  border: 1px solid var(--tinta);
+  background: var(--papel);
+  color: var(--tinta);
+  font: inherit;
+  font-size: 0.875rem;
+  cursor: pointer;
+}
+.foto-detalle .miniatura img { height: 84px; object-fit: cover; }
+.comparacion { display: grid; grid-template: minmax(0, 1fr) auto / 1fr 1fr; gap: 2px; }
+.comparacion figure { display: flex; flex-direction: column; min-width: 0; min-height: 0; }
+.comparacion figcaption { padding: 8px; text-align: center; }
+.comparacion img { flex: 1; min-height: 0; }
+.comparacion .boton { grid-column: 1 / -1; justify-self: center; min-height: 44px; margin: 8px; }
+.cambiar-foto { margin: 8px 0 0; }
+.cambiar-foto > p { padding-bottom: 12px; color: var(--tinta-suave); }
+.cambiar-foto > .boton { width: 100%; margin-bottom: 8px; }
 .datos-detalle { padding: 20px var(--margen) 28px; }
 .datos-detalle .subida { color: var(--tinta-suave); }
 .datos-detalle [role="status"], .datos-detalle .error { margin-top: 8px; }
