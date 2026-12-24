@@ -1,6 +1,6 @@
 import sharp from "sharp";
-import { etiquetadorVacio, type Etiquetador, type Sugerencias } from "./etiquetador";
-import { VALORES } from "./etiquetas";
+import { etiquetadorVacio, type Etiquetador } from "./etiquetador";
+import { VALORES, type Sugerencias } from "./etiquetas";
 import type { Foto } from "./foto";
 
 /**
@@ -60,7 +60,10 @@ class FalloDeGemini extends Error {
 /** Sin key, o con un modelo que no es gratuito, no sugiere nada ni llama a Google. */
 export function crearEtiquetadorDeGemini(opciones: OpcionesDeGemini): Etiquetador {
   const key = opciones.key?.trim();
-  if (!key) return etiquetadorVacio;
+  if (!key) {
+    console.warn("Sin sugerencias de la IA: LLM_API_KEY está vacía. Las etiquetas se ponen a mano.");
+    return etiquetadorVacio;
+  }
   // Una cabecera con otros caracteres fallaría con un error que muestra la key.
   if (!/^[\x21-\x7e]+$/.test(key)) {
     console.warn("Sin sugerencias de la IA: LLM_API_KEY tiene caracteres que no son de una key.");

@@ -1,5 +1,8 @@
 import { useLayoutEffect, useRef, type SyntheticEvent } from "react";
 
+/** Para comprobarlo al terminar una espera, cuando el dueño ya pudo abrir algo. */
+export const hayDialogoAbierto = () => document.querySelector("dialog[open]") !== null;
+
 /** Un diálogo que está abierto mientras exista. `cerrar` cambia la dirección, y eso lo quita. */
 export function useDialogo(cerrar: () => void) {
   const ref = useRef<HTMLDialogElement>(null);

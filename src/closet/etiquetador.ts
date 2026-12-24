@@ -1,8 +1,5 @@
-import type { Campo } from "./etiquetas";
+import type { Sugerencias } from "./etiquetas";
 import type { Foto } from "./foto";
-
-/** Lo que propone un Etiquetador. El clóset descarta lo que no esté en las listas. */
-export type Sugerencias = { [C in Campo]?: unknown };
 
 /** Sugiere etiquetas a partir de una foto de catálogo. */
 export interface Etiquetador {

@@ -136,11 +136,18 @@ export function abrirCloset({ carpeta, duenoId, fotografo, etiquetador }: Opcion
       | Fila
       | undefined;
 
-  async function guardarFoto(id: string, cual: CualFoto, foto: Foto): Promise<string> {
-    const archivo = join(id, `${cual}-${randomUUID().slice(0, 8)}.${foto.formato}`);
-    await mkdir(join(carpetaFotos, id), { recursive: true });
-    await writeFile(join(carpetaFotos, archivo), foto.bytes);
-    return archivo;
+  // Borrar puede coincidir con una escritura en la misma carpeta: `eliminar` espera a que terminen.
+  let escrituras: Promise<unknown> = Promise.resolve();
+  function guardarFoto(id: string, cual: CualFoto, foto: Foto): Promise<string> {
+    const escribir = async () => {
+      const archivo = join(id, `${cual}-${randomUUID().slice(0, 8)}.${foto.formato}`);
+      await mkdir(join(carpetaFotos, id), { recursive: true });
+      await writeFile(join(carpetaFotos, archivo), foto.bytes);
+      return archivo;
+    };
+    const guardado = escribir();
+    escrituras = Promise.allSettled([escrituras, guardado]);
+    return guardado;
   }
 
   async function leerFoto(archivo: string): Promise<Foto> {
@@ -164,15 +171,7 @@ export function abrirCloset({ carpeta, duenoId, fotografo, etiquetador }: Opcion
     }
   }
 
-  // Borrar puede coincidir con el procesamiento, que escribe en la misma carpeta.
   const borrando = new Map<string, Promise<void>>();
-  let escrituras: Promise<unknown> = Promise.resolve();
-  /** Como `guardarFoto`, para una prenda que ya existe: quien borra espera a que termine. */
-  function guardarOtraFoto(id: string, cual: CualFoto, foto: Foto): Promise<string> {
-    const guardado = guardarFoto(id, cual, foto);
-    escrituras = Promise.allSettled([escrituras, guardado]);
-    return guardado;
-  }
   /** Prendas cuya foto original se está cambiando. Aún no están en `procesando`. */
   const reemplazando = new Set<string>();
   /** Si ya no tiene sentido seguir procesando la prenda. */
@@ -194,7 +193,7 @@ export function abrirCloset({ carpeta, duenoId, fotografo, etiquetador }: Opcion
       // Entre esta comprobación y el inicio de la escritura no debe haber ninguna espera:
       // así `borrar` siempre ve la escritura en curso, o esta ya no empieza.
       if (abandonada(id)) return;
-      const catalogo = await guardarOtraFoto(id, "catalogo", foto);
+      const catalogo = await guardarFoto(id, "catalogo", foto);
       if (abandonada(id)) return;
       db.prepare("UPDATE prendas SET foto_catalogo = ? WHERE id = ? AND dueno_id = ?").run(
         catalogo,
@@ -205,8 +204,12 @@ export function abrirCloset({ carpeta, duenoId, fotografo, etiquetador }: Opcion
       try {
         // Se envía la de catálogo: no lleva lo que había alrededor de la prenda.
         const sugerencias = await etiquetador.sugerir(foto);
-        if (sugerencias && !abandonada(id))
-          fijarEtiquetas(db, id, soloAdmitidas(sugerencias), "ia");
+        if (sugerencias && !abandonada(id)) {
+          const admitidas = soloAdmitidas(sugerencias);
+          if (Object.values(admitidas).flat().length === 0)
+            console.warn(`Sin sugerencias de la IA para la prenda ${id}: no reconoció ninguna etiqueta.`);
+          fijarEtiquetas(db, id, admitidas, "ia");
+        }
       } catch (causa) {
         console.error(`No se pudo etiquetar la prenda ${id}`, causa);
       }
@@ -332,7 +335,7 @@ export function abrirCloset({ carpeta, duenoId, fotografo, etiquetador }: Opcion
       if (!sePuedeCambiar(id)) return null;
       reemplazando.add(id);
       try {
-        const archivo = await guardarOtraFoto(id, "original", original);
+        const archivo = await guardarFoto(id, "original", original);
         if (abandonada(id)) return null;
         db.prepare(
           `${VOLVER_A_PROCESAR}, foto_original = ?, foto_catalogo = NULL WHERE id = ? AND dueno_id = ?`,

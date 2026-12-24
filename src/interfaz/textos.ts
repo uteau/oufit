@@ -1,5 +1,10 @@
 import type { PrendaJson } from "@/api/contrato";
-import { CAMPOS } from "@/closet/etiquetas";
+import { CAMPOS, type Campo } from "@/closet/etiquetas";
+
+/** Cómo se llama cada etiqueta en la pantalla. */
+export const TITULOS: Record<Campo, string> = {
+  tipo: "Tipo", color: "Color", estilo: "Estilo", temporadas: "Temporada",
+};
 
 export const conMayuscula = (texto: string) => texto.charAt(0).toUpperCase() + texto.slice(1);
 

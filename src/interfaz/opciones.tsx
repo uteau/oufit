@@ -1,5 +1,5 @@
 import { VALORES, type Campo, type ValorDe } from "@/closet/etiquetas";
-import { conMayuscula } from "./textos";
+import { conMayuscula, TITULOS } from "./textos";
 
 const MUESTRAS: Record<ValorDe<"color">, string> = {
   negro: "#1b1b1b",
@@ -18,7 +18,8 @@ const MUESTRAS: Record<ValorDe<"color">, string> = {
 
 interface PropsOpciones<C extends Campo> {
   campo: C;
-  titulo: string;
+  /** Si no basta con el nombre de la etiqueta. */
+  titulo?: string;
   nota?: string;
   /** Si se pueden elegir varios a la vez. */
   varios?: boolean;
@@ -30,9 +31,13 @@ interface PropsOpciones<C extends Campo> {
 
 /** Los valores de una etiqueta, para elegir con un toque. */
 export function Opciones<C extends Campo>({
-  campo, titulo, nota, varios, sugeridos, elegidos, alElegir,
+  campo, titulo = TITULOS[campo], nota, varios, sugeridos, elegidos, alElegir,
 }: PropsOpciones<C>) {
   const valores: readonly ValorDe<C>[] = VALORES[campo];
+  // Elegir la opción que propuso la IA no la cambia, pero el dueño la da por buena.
+  function confirmar(valor: ValorDe<C>) {
+    if (sugeridos && !varios && elegidos.includes(valor)) alElegir(valor);
+  }
   return (
     <fieldset className="opciones" data-sugeridos={sugeridos}>
       <legend>
@@ -47,9 +52,10 @@ export function Opciones<C extends Campo>({
             name={campo}
             checked={elegidos.includes(valor)}
             onChange={() => alElegir(valor)}
-            // Tocar la opción que propuso la IA no la cambia, pero el dueño la da por buena.
-            onClick={() => {
-              if (sugeridos && !varios && elegidos.includes(valor)) alElegir(valor);
+            onClick={() => confirmar(valor)}
+            // Con el teclado, una opción ya marcada no lanza "click".
+            onKeyDown={({ key }) => {
+              if (key === " " || key === "Enter") confirmar(valor);
             }}
           />
           {campo === "color" && (

@@ -13,6 +13,23 @@ async function agregar(page: Page, app: App, etiquetas: object): Promise<void> {
   await page.request.patch(`${app.url}/api/prendas/${id}/etiquetas`, { data: etiquetas });
 }
 
+/** Empieza una subida que no llega a la app hasta llamar a lo que devuelve. */
+async function subirDespacio(page: Page) {
+  const continuar = Promise.withResolvers<void>();
+  await page.route("**/api/prendas", async (ruta) => {
+    if (ruta.request().method() === "POST") await continuar.promise;
+    await ruta.continue();
+  });
+  await page
+    .getByLabel("Elegir de la galería")
+    .setInputFiles({ name: "prenda.jpg", mimeType: "image/jpeg", buffer: await foto() });
+  await expect(page.getByText("Subiendo tu foto…")).toBeAttached();
+  return async () => {
+    continuar.resolve();
+    await expect(page.getByText("Subiendo tu foto…")).not.toBeAttached();
+  };
+}
+
 test("combinar filtros, abrir una prenda, volver y quitarlos uno a uno", async ({ page, app }) => {
   await agregar(page, app, { tipo: "abrigo", color: "negro", temporadas: ["invierno"] });
   await agregar(page, app, { tipo: "abrigo", color: "beige", temporadas: ["otoño", "invierno"] });
@@ -77,6 +94,52 @@ test("una prenda recién subida se ve aunque hubiera filtros activos", async ({ 
   await expect(page.getByText("2 prendas", { exact: true })).toBeVisible();
 });
 
+test("una foto rechazada no quita los filtros", async ({ page, app }) => {
+  await agregar(page, app, { tipo: "abrigo" });
+  await page.goto(`${app.url}/?tipo=abrigo`);
+  await page
+    .getByLabel("Elegir de la galería")
+    .setInputFiles({ name: "a.jpg", mimeType: "image/jpeg", buffer: Buffer.from("no") });
+
+  await expect(page.getByText("no es una foto que podamos usar")).toBeVisible();
+  await expect(page.getByRole("button", { name: "Quitar el filtro Abrigo" })).toBeVisible();
+  expect(new URL(page.url()).search).toBe("?tipo=abrigo");
+});
+
+test("si la subida termina con otra prenda abierta, la nueva se ve al volver", async ({
+  page,
+  app,
+}) => {
+  await agregar(page, app, { tipo: "abrigo" });
+  await page.goto(`${app.url}/?tipo=abrigo`);
+  const terminar = await subirDespacio(page);
+  await page.getByRole("link", { name: /^Abrigo/ }).click();
+  const detalle = page.getByRole("dialog", { name: "Abrigo" });
+  await expect(detalle).toBeVisible();
+
+  await terminar();
+  await detalle.getByRole("button", { name: "Volver al clóset" }).click();
+
+  await expect(detalle).toBeHidden();
+  await expect(page.getByRole("link", { name: /^Prenda/ })).toBeVisible();
+});
+
+test("los filtros elegidos durante una subida se conservan al terminar", async ({ page, app }) => {
+  await agregar(page, app, { tipo: "abrigo" });
+  await page.goto(`${app.url}/?tipo=abrigo`);
+  const terminar = await subirDespacio(page);
+  await page.getByRole("button", { name: "Filtrar" }).click();
+  const hoja = page.getByRole("dialog", { name: "Filtrar" });
+  await hoja.getByLabel("Vestido").click();
+
+  await terminar();
+  await hoja.getByRole("button", { name: "Ver 1 prenda" }).click();
+
+  await expect(hoja).toBeHidden();
+  await expect(page.getByText("1 de 2 prendas")).toBeVisible();
+  await expect(page.getByRole("button", { name: "Quitar el filtro Vestido" })).toBeVisible();
+});
+
 test('"atrás" con los filtros abiertos los cierra, conserva lo elegido y no sale de la app', async ({
   page,
   app,
@@ -130,6 +193,14 @@ test("al quitar filtros con el teclado, el foco no se pierde", async ({ page, ap
     await expect(page.getByRole("button", { name: nombre })).toBeHidden();
     await expect(filtrar).toBeFocused();
   }
+
+  // En la hoja, "Quitar todos" se queda con el foco aunque ya no haya nada que quitar.
+  await page.goto(`${app.url}/?tipo=abrigo&color=negro`);
+  await filtrar.click();
+  const quitarTodos = page.getByRole("dialog").getByRole("button", { name: "Quitar todos" });
+  await quitarTodos.press("Enter");
+  await expect(quitarTodos).toBeDisabled();
+  await expect(quitarTodos).toBeFocused();
 
   await page.goto(`${app.url}/?tipo=calzado`);
   await page.getByRole("button", { name: "Quitar los filtros" }).focus();

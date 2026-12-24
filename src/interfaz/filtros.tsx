@@ -10,8 +10,6 @@ import { Opciones } from "./opciones";
 import { conMayuscula, cuantasPrendas } from "./textos";
 import { useDialogo } from "./use-dialogo";
 
-const TITULOS = { tipo: "Tipo", color: "Color", estilo: "Estilo", temporadas: "Temporada" };
-
 interface PropsFiltrosActivos {
   activos: Filtro[];
   /** El botón tocado desaparece: quien los muestra decide a dónde va el foco. */
@@ -89,7 +87,6 @@ export function HojaDeFiltros({ filtros, hayActivos, coincidencias }: PropsHoja)
           <Opciones
             key={campo}
             campo={campo}
-            titulo={TITULOS[campo]}
             varios
             elegidos={filtros[campo]}
             alElegir={(valor) => alternarFiltro({ campo, valor })}
@@ -98,7 +95,13 @@ export function HojaDeFiltros({ filtros, hayActivos, coincidencias }: PropsHoja)
       </div>
       <footer className="barra">
         <div className="acciones">
-          <button type="button" className="boton" disabled={!hayActivos} onClick={quitarFiltros}>
+          {/* Con "disabled" perdería el foco al pulsarlo con el teclado. */}
+          <button
+            type="button"
+            className="boton"
+            aria-disabled={!hayActivos}
+            onClick={hayActivos ? quitarFiltros : undefined}
+          >
             Quitar todos
           </button>
           <button type="button" className="boton principal" onClick={cerrarHojaDeFiltros}>

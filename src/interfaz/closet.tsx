@@ -1,16 +1,19 @@
 "use client";
 
 import { useSearchParams } from "next/navigation";
-import { Suspense, useRef, type MouseEvent } from "react";
+import { Suspense, useEffect, useRef, type MouseEvent } from "react";
 import type { PrendaJson } from "@/api/contrato";
 import { coincide } from "@/closet/filtros";
 import { BotonDeFoto } from "./boton-de-foto";
 import { DetalleAbierto } from "./detalle";
 import { FiltrosActivos, HojaDeFiltros } from "./filtros";
-import { abrirHojaDeFiltros, quitarFiltros, useFiltros, useHojaDeFiltros } from "./filtros-activos";
+import {
+  abrirHojaDeFiltros, filtrosPuestos, quitarFiltros, useFiltros, useHojaDeFiltros,
+} from "./filtros-activos";
 import { abrirPrenda, direccionDe } from "./prenda-abierta";
 import { cuantasPrendas, diaDeSubida, estaIncompleta, nombreDe, pieDe } from "./textos";
 import { useCloset } from "./use-closet";
+import { hayDialogoAbierto } from "./use-dialogo";
 
 /** Los filtros y la prenda abierta van en la dirección, que no se conoce al compilar la página. */
 export function Closet() {
@@ -40,10 +43,22 @@ function ClosetAbierto() {
   const visibles = prendas?.filter((p) => coincide(p.etiquetas, filtros)) ?? [];
   const hayActivos = activos.length > 0;
 
-  function agregar(foto: File) {
-    // La prenda nueva llega sin etiquetas: cualquier filtro la ocultaría.
-    if (hayActivos) quitarFiltros();
-    void subir(foto);
+  // La prenda nueva llega sin etiquetas: los filtros que había al subirla la ocultarían.
+  const porQuitar = useRef<string | null>(null);
+  function quitarLosQueLaOcultan() {
+    // Lo que se abre encima tiene su propia dirección: se espera a que el dueño vuelva al clóset.
+    if (porQuitar.current === null || hayDialogoAbierto()) return;
+    // Si los cambió durante la subida, se queda con los que eligió.
+    if (filtrosPuestos() === porQuitar.current) quitarFiltros();
+    porQuitar.current = null;
+  }
+  useEffect(quitarLosQueLaOcultan);
+
+  async function agregar(foto: File) {
+    const alSubir = filtrosPuestos();
+    if (!(await subir(foto))) return;
+    porQuitar.current = alSubir;
+    quitarLosQueLaOcultan();
   }
 
   const enfocarFiltrar = () => botonFiltrar.current?.focus();

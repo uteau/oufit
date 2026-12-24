@@ -31,6 +31,10 @@ export const ponerFiltros = (filtros: Partial<Filtros>) =>
 
 export const quitarFiltros = () => ponerFiltros({});
 
+/** Los filtros que hay en la dirección ahora mismo, para comparar antes y después de una espera. */
+export const filtrosPuestos = () =>
+  JSON.stringify(filtrosDe(new URLSearchParams(window.location.search)));
+
 /** Los filtros por campo y, en `activos`, uno por uno. */
 export function useFiltros() {
   const filtros = filtrosDe(useSearchParams());

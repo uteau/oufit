@@ -111,7 +111,7 @@ summary { width: fit-content; padding-block: 10px; cursor: pointer; }
 }
 .boton.principal { background: var(--tinta); color: var(--papel); }
 .boton input { position: absolute; inset: 0; width: 100%; opacity: 0; cursor: pointer; }
-.boton:disabled, .boton:has(:disabled) { opacity: 0.5; }
+.boton:disabled, .boton[aria-disabled="true"], .boton:has(:disabled) { opacity: 0.5; }
 .boton.peligro { border-color: var(--alerta); background: var(--alerta); color: var(--papel); }
 :focus-visible, .opcion:has(:focus-visible), .boton:has(:focus-visible) {
   outline: 3px solid #2f6fde;

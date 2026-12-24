@@ -1,5 +1,5 @@
 import {
-  CAMPOS, EtiquetaNoAdmitida, fueraDeLaLista, VALORES,
+  campoDe, CAMPOS, fueraDeLaLista, VALORES,
   type Campo, type Etiquetas, type ValorDe,
 } from "./etiquetas";
 
@@ -23,9 +23,7 @@ export const filtrosDe = (parametros: URLSearchParams) =>
 /** Como `filtrosDe`, pero lanza `EtiquetaNoAdmitida` ante lo que no es un filtro. */
 export function leerFiltros(parametros: URLSearchParams): Filtros {
   for (const [nombre, valor] of parametros) {
-    const campo = CAMPOS.find((c) => c === nombre);
-    if (!campo)
-      throw new EtiquetaNoAdmitida("Solo se puede filtrar por tipo, color, estilo y temporadas.");
+    const campo = campoDe(nombre, "Solo se puede filtrar por tipo, color, estilo y temporadas.");
     if (!listaDe(campo).includes(valor)) throw fueraDeLaLista(campo);
   }
   return filtrosDe(parametros);

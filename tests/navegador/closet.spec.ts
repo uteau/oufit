@@ -307,21 +307,27 @@ test("comparar el antes y el después, y cambiar la foto sin perder las etiqueta
 test("mientras se vuelve a procesar, lo dice y no deja lanzarlo otra vez", async ({ page, app }) => {
   const detalle = await abrirNueva(page, app.url, await foto(40, 30).toBuffer());
   const responder = Promise.withResolvers<void>();
+  let pedidos = 0;
   await page.route("**/procesamiento", async (ruta) => {
+    pedidos++;
     await responder.promise;
     await ruta.continue();
   });
   await detalle.getByText("¿No te convence la foto?").click();
   const reprocesar = detalle.getByRole("button", { name: "Volver a procesar" });
 
-  await reprocesar.click();
+  await reprocesar.press("Enter");
 
   await expect(detalle.getByText("Preparando la foto de catálogo…")).toBeVisible();
   await expect(reprocesar).toBeDisabled();
+  await expect(reprocesar).toBeFocused();
+  await page.keyboard.press("Enter");
   await expect(detalle.getByLabel("Elegir otra foto")).toBeDisabled();
   responder.resolve();
   await expect(detalle.getByText("Preparando la foto de catálogo…")).toBeHidden();
   await expect(reprocesar).toBeEnabled();
+  await expect(reprocesar).toBeFocused();
+  expect(pedidos).toBe(1);
 });
 
 test("si no se puede cambiar la foto, dice por qué y la prenda sigue igual", async ({
@@ -371,6 +377,112 @@ test("reprocesar una prenda borrada en otro dispositivo lo dice y la quita de la
   await expect(page.getByText("No encontramos esa prenda.")).toBeVisible();
   await expect(page.getByText("Tu clóset está vacío")).toBeVisible();
   expect(new URL(page.url()).search).toBe("");
+});
+
+for (const [cuando, borradoResponde] of [
+  ["después de borrar la prenda", "antes"],
+  ["mientras se borra la prenda", "después"],
+] as const) {
+  test(`si la foto nueva llega ${cuando}, no hay ningún aviso`, async ({ page, app }) => {
+    const detalle = await abrirNueva(page, app.url, await foto(40, 30).toBuffer());
+    const borrada = Promise.withResolvers<void>();
+    const responderBorrado = Promise.withResolvers<void>();
+    await page.route("**/fotos/original", async (ruta) => {
+      await borrada.promise;
+      await ruta.continue();
+    });
+    await page.route("**/api/prendas/*", async (ruta) => {
+      if (ruta.request().method() !== "DELETE") return ruta.continue();
+      const respuesta = await ruta.fetch();
+      if (borradoResponde === "después") {
+        borrada.resolve();
+        await responderBorrado.promise;
+      }
+      await ruta.fulfill({ response: respuesta });
+    });
+    const cambio = page.waitForResponse("**/fotos/original");
+
+    await detalle.getByText("¿No te convence la foto?").click();
+    await detalle.getByLabel("Elegir otra foto").setInputFiles({
+      name: "otra.jpg", mimeType: "image/jpeg", buffer: await foto(40, 30).toBuffer(),
+    });
+    await expect(detalle.getByText("Subiendo tu foto…")).toBeVisible();
+    await detalle.getByRole("button", { name: "Borrar" }).click();
+    await detalle.getByRole("button", { name: "Sí, borrar" }).click();
+    if (borradoResponde === "antes") {
+      await expect(page.getByText("Tu clóset está vacío")).toBeVisible();
+      borrada.resolve();
+    }
+
+    expect((await cambio).status()).toBe(404);
+    // Da tiempo a que un aviso equivocado llegue a verse.
+    await page.waitForTimeout(300);
+    await expect(page.getByText("No encontramos esa prenda.")).not.toBeAttached();
+    responderBorrado.resolve();
+    await expect(page.getByText("Tu clóset está vacío")).toBeVisible();
+    await expect(detalle).toBeHidden();
+    await expect(page.getByText("No encontramos esa prenda.")).not.toBeAttached();
+  });
+}
+
+test("si otro dispositivo se adelantó al volver a procesar, el toque siempre tiene respuesta", async ({
+  page,
+  app,
+}) => {
+  const detalle = await abrirNueva(page, app.url, await foto(40, 30).toBuffer());
+  const { prendas } = await (await page.request.get(`${app.url}/api/prendas`)).json();
+  const OCUPADA = "Esta prenda ya se está procesando. Espera a que termine.";
+  await page.route("**/procesamiento", (r) => r.fulfill({ status: 409, json: { error: OCUPADA } }));
+  await detalle.getByText("¿No te convence la foto?").click();
+  const reprocesar = detalle.getByRole("button", { name: "Volver a procesar" });
+  const alerta = detalle.getByRole("alert");
+
+  // El otro está cambiando la foto: la prenda todavía figura como lista.
+  await reprocesar.click();
+  await expect(alerta).toHaveText(OCUPADA);
+
+  await page.route("**/api/prendas", (r) => r.abort());
+  const consulta = page.waitForEvent("requestfailed");
+  await reprocesar.click();
+  await consulta;
+  await expect(alerta).toHaveText(OCUPADA);
+
+  // Si ya se ve procesándose, no hace falta un aviso.
+  await page.route("**/api/prendas", (r) =>
+    r.fulfill({ json: { prendas: [{ ...prendas[0], estado: "procesando" }] } }),
+  );
+  await reprocesar.click();
+  await expect(detalle.getByText("Preparando la foto de catálogo…")).toBeVisible();
+  await expect(alerta).toBeEmpty();
+});
+
+test("una etiqueta corregida mientras se sube otra foto no vuelve a la anterior", async ({
+  page,
+  app,
+}) => {
+  const detalle = await abrirNueva(page, app.url, await foto(40, 30).toBuffer());
+  await detalle.getByLabel("Vestido").check();
+  await page.waitForLoadState("networkidle");
+  const { prendas } = await (await page.request.get(`${app.url}/api/prendas`)).json();
+  const responder = Promise.withResolvers<void>();
+  await page.route("**/fotos/original", async (ruta) => {
+    await responder.promise;
+    await ruta.fulfill({ status: 202, json: { ...prendas[0], estado: "procesando" } });
+  });
+  // Sin consultas, lo que se ve es lo que dejó la respuesta.
+  await page.route("**/api/prendas", (r) => r.abort());
+
+  await detalle.getByText("¿No te convence la foto?").click();
+  await detalle.getByLabel("Elegir otra foto").setInputFiles({
+    name: "otra.jpg", mimeType: "image/jpeg", buffer: await foto(40, 30).toBuffer(),
+  });
+  const guardada = page.waitForResponse("**/etiquetas");
+  await detalle.getByLabel("Abrigo").check();
+  await guardada;
+  responder.resolve();
+
+  await expect(detalle.getByText("Preparando la foto de catálogo…")).toBeVisible();
+  await expect(detalle.getByLabel("Abrigo")).toBeChecked();
 });
 
 test("la cuadrícula usa fotos ligeras y el detalle, la completa", async ({ page, app }) => {

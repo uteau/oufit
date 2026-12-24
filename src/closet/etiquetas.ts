@@ -51,8 +51,11 @@ export function esAdmitido(campo: Campo, valor: unknown): boolean {
     : admitidos.includes(valor);
 }
 
+/** Lo que propone un Etiquetador. El clóset descarta lo que no esté en las listas. */
+export type Sugerencias = { [C in Campo]?: unknown };
+
 /** Lo que se puede guardar de unas sugerencias. Un campo sin valores admitidos queda ausente. */
-export function soloAdmitidas(sugerencias: { [C in Campo]?: unknown }): CambiosDeEtiquetas {
+export function soloAdmitidas(sugerencias: Sugerencias): CambiosDeEtiquetas {
   const admitidas = CAMPOS.flatMap((campo) => {
     const valor = sugerencias[campo];
     // De una lista se conserva lo que sirva: una temporada desconocida no estropea las demás.
@@ -81,16 +84,22 @@ export const fueraDeLaLista = (campo: Campo) =>
     `${NO_ESTA_EN_LA_LISTA[campo]} Elige entre ${enumerar.format(VALORES[campo])}.`,
   );
 
+/** El campo con ese nombre. Si no existe, lanza `EtiquetaNoAdmitida` con ese mensaje. */
+export function campoDe(nombre: string, siNoExiste: string): Campo {
+  const campo = CAMPOS.find((c) => c === nombre);
+  if (!campo) throw new EtiquetaNoAdmitida(siNoExiste);
+  return campo;
+}
+
 /** Comprueba datos de fuera. Lanza `EtiquetaNoAdmitida` con el primer problema. */
 export function leerCambios(datos: unknown): CambiosDeEtiquetas {
   if (typeof datos !== "object" || datos === null || Array.isArray(datos))
     throw new EtiquetaNoAdmitida("No entendimos las etiquetas. Inténtalo de nuevo.");
   for (const [nombre, valor] of Object.entries(datos)) {
-    const campo = CAMPOS.find((c) => c === nombre);
-    if (!campo)
-      throw new EtiquetaNoAdmitida(
-        "Solo se pueden corregir el tipo, el color, el estilo y las temporadas.",
-      );
+    const campo = campoDe(
+      nombre,
+      "Solo se pueden corregir el tipo, el color, el estilo y las temporadas.",
+    );
     if (!esAdmitido(campo, valor)) throw fueraDeLaLista(campo);
   }
   return datos;

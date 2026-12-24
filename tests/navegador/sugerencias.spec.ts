@@ -3,6 +3,38 @@ import { expect, test } from "./app";
 
 test.use({ etiquetador: "simulado" });
 
+test("con el teclado también se da por buena una sugerencia de la IA", async ({ page, app }) => {
+  await page.goto(app.url);
+  await page.getByLabel("Elegir de la galería").setInputFiles({
+    name: "prenda.jpg",
+    mimeType: "image/jpeg",
+    buffer: await sharp({ create: { width: 40, height: 30, channels: 3, background: "#a33" } })
+      .jpeg()
+      .toBuffer(),
+  });
+  await page.getByRole("link", { name: /^Abrigo, subida el/ }).click();
+  const detalle = page.getByRole("dialog");
+  const id = new URL(page.url()).searchParams.get("prenda");
+
+  for (const [grupo, opcion, tecla] of [
+    ["Color principal", "Negro", "Space"],
+    ["Estilo", "Formal", "Enter"],
+  ] as const) {
+    await detalle.getByLabel(opcion).press(tecla);
+    await expect(detalle.getByRole("group", { name: grupo })).not.toHaveAccessibleName(
+      /sugerencia de la IA/,
+    );
+  }
+
+  await expect
+    .poll(async () => (await (await page.request.get(`${app.url}/api/prendas/${id}`)).json()).etiquetas)
+    .toMatchObject({
+      tipo: { valor: "abrigo", origen: "ia" },
+      color: { valor: "negro", origen: "dueno" },
+      estilo: { valor: "formal", origen: "dueno" },
+    });
+});
+
 test("el detalle distingue lo que sugirió la IA de lo que fijó el dueño", async ({ page, app }) => {
   await page.goto(app.url);
   await page.getByLabel("Elegir de la galería").setInputFiles({

@@ -2,32 +2,11 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import { conCambios, type CambiosDeEtiquetas, type Etiquetas } from "@/closet/etiquetas";
-import {
-  MENSAJE_PESO, PESO_MAXIMO, type ErrorJson, type ListaJson, type PrendaJson,
-} from "@/api/contrato";
+import { MENSAJE_PESO, PESO_MAXIMO, type ListaJson, type PrendaJson } from "@/api/contrato";
+import { estadoDe, mensajeDe, pedirApi } from "./pedir-api";
 import { cerrarPrenda, estaAbierta } from "./prenda-abierta";
 
-const SIN_CONEXION =
-  "No pudimos conectar con oufit. Revisa que la computadora esté encendida y en el mismo wifi.";
-const FALLO_DEL_SERVIDOR = "Algo falló en oufit. Inténtalo de nuevo.";
 const CADA_CUANTO_CONSULTAR = 1000;
-
-/** La API respondió con un error; su mensaje se puede mostrar tal cual. */
-class ErrorDeApi extends Error {
-  constructor(mensaje: string, readonly estado: number) {
-    super(mensaje);
-  }
-}
-
-async function pedirApi<T>(ruta: string, init?: RequestInit): Promise<T> {
-  const respuesta = await fetch(ruta, init);
-  if (respuesta.status === 204) return undefined as T;
-  if (respuesta.ok) return (await respuesta.json()) as T;
-  const cuerpo = (await respuesta.json().catch(() => null)) as ErrorJson | null;
-  throw new ErrorDeApi(cuerpo?.error ?? FALLO_DEL_SERVIDOR, respuesta.status);
-}
-
-const mensajeDe = (causa: unknown) => (causa instanceof ErrorDeApi ? causa.message : SIN_CONEXION);
 
 export type UsoDelCloset = ReturnType<typeof useCloset>;
 
@@ -37,10 +16,20 @@ export type Correccion = CambiosDeEtiquetas | ((actuales: Etiquetas) => CambiosD
 /** Una foto nueva que se está subiendo, o la misma, que se vuelve a procesar. */
 export type CambioDeFoto = "subiendo" | "reprocesando";
 
+interface PeticionDeFoto {
+  cambio: CambioDeFoto;
+  ruta: string;
+  init: RequestInit;
+  /** Lo que encabeza el aviso si falla y el dueño ya no está en el detalle. */
+  queFallo: string;
+}
+
 /** Las prendas del clóset, al día mientras alguna se procesa. */
 export function useCloset() {
   // Lo último que confirmó el servidor.
   const [confirmadas, setConfirmadas] = useState<PrendaJson[] | null>(null);
+  // Lo mismo, para leerlo tras una espera: `confirmadas` sería la de antes de esperar.
+  const ultimas = useRef<PrendaJson[] | null>(null);
   const [subiendo, setSubiendo] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [errorDePrenda, setErrorDePrenda] = useState<{ id: string; mensaje: string } | null>(null);
@@ -49,14 +38,33 @@ export function useCloset() {
   // Prendas con un cambio de foto pedido y aún sin respuesta.
   const [cambiosDeFoto, setCambiosDeFoto] = useState<Record<string, CambioDeFoto | undefined>>({});
   const guardado = useRef({ cola: Promise.resolve(), pendientes: 0 });
-  // Sube con cada consulta o prenda nueva, para descartar respuestas que ya quedaron viejas.
+  // Prendas que el dueño está borrando desde aquí.
+  const borrando = useRef(new Set<string>());
+  // Sube con cada consulta o cambio, para descartar respuestas que ya quedaron viejas.
   const version = useRef(0);
+
+  const mostrar = useCallback((prendas: PrendaJson[] | null) => {
+    ultimas.current = prendas;
+    setConfirmadas(prendas);
+  }, []);
+
+  const enLista = (id: string) => ultimas.current?.find((p) => p.id === id);
+
+  function actualizar(cambiar: (prenda: PrendaJson) => PrendaJson) {
+    version.current++;
+    mostrar(ultimas.current?.map(cambiar) ?? null);
+  }
+
+  function quitar(id: string) {
+    version.current++;
+    mostrar(ultimas.current?.filter((p) => p.id !== id) ?? null);
+  }
 
   const cargar = useCallback(async () => {
     const versionPedida = ++version.current;
     const lista = await pedirApi<ListaJson>("/api/prendas", { cache: "no-store" });
-    if (versionPedida === version.current) setConfirmadas(lista.prendas);
-  }, []);
+    if (versionPedida === version.current) mostrar(lista.prendas);
+  }, [mostrar]);
 
   const abrir = useCallback(
     () => cargar().catch((causa) => setError(mensajeDe(causa))),
@@ -95,8 +103,12 @@ export function useCloset() {
     };
   }, [hayPendientes, cargar]);
 
-  async function subir(foto: File) {
-    if (foto.size > PESO_MAXIMO) return setError(MENSAJE_PESO);
+  /** Dice si la prenda nueva ya está en el clóset. */
+  async function subir(foto: File): Promise<boolean> {
+    if (foto.size > PESO_MAXIMO) {
+      setError(MENSAJE_PESO);
+      return false;
+    }
     setError(null);
     setSubiendo(true);
     try {
@@ -104,9 +116,11 @@ export function useCloset() {
       cuerpo.set("foto", foto);
       const nueva = await pedirApi<PrendaJson>("/api/prendas", { method: "POST", body: cuerpo });
       version.current++;
-      setConfirmadas((actuales) => [nueva, ...(actuales ?? []).filter((p) => p.id !== nueva.id)]);
+      mostrar([nueva, ...(ultimas.current ?? []).filter((p) => p.id !== nueva.id)]);
+      return true;
     } catch (causa) {
       setError(mensajeDe(causa));
+      return false;
     } finally {
       setSubiendo(false);
     }
@@ -145,9 +159,8 @@ export function useCloset() {
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify(porGuardar),
         });
-        version.current++;
         // Solo las etiquetas: el resto pudo cambiar mientras llegaba esta respuesta.
-        setConfirmadas((actuales) => actuales?.map((p) => (p.id === id ? { ...p, etiquetas: corregida.etiquetas } : p)) ?? null);
+        actualizar((p) => (p.id === id ? { ...p, etiquetas: corregida.etiquetas } : p));
       } catch (causa) {
         avisarDelFallo(id, "No pudimos guardar las etiquetas.", causa);
       }
@@ -156,61 +169,71 @@ export function useCloset() {
     });
   }
 
-  async function cambiarFoto(id: string, cambio: CambioDeFoto, ruta: string, init: RequestInit) {
+  async function cambiarFoto(id: string, { cambio, ruta, init, queFallo }: PeticionDeFoto) {
     olvidarFallos();
     setCambiosDeFoto((actuales) => ({ ...actuales, [id]: cambio }));
     try {
       const cambiada = await pedirApi<PrendaJson>(`/api/prendas/${id}/${ruta}`, init);
-      version.current++;
-      setConfirmadas((actuales) => actuales?.map((p) => (p.id === id ? cambiada : p)) ?? null);
+      // Las etiquetas no: el dueño pudo corregirlas mientras llegaba esta respuesta.
+      actualizar((p) => (p.id === id ? { ...cambiada, etiquetas: p.etiquetas } : p));
     } catch (causa) {
-      const estado = causa instanceof ErrorDeApi ? causa.estado : null;
+      const estado = estadoDe(causa);
       if (estado === 404) {
-        // Se borró en otro dispositivo.
-        version.current++;
-        setConfirmadas((actuales) => actuales?.filter((p) => p.id !== id) ?? null);
-        setError(mensajeDe(causa));
+        // Si la está borrando el propio dueño, de quitarla se encarga `borrar`.
+        if (borrando.current.has(id)) return;
+        // Si seguía en la lista, se borró en otro dispositivo.
+        if (enLista(id)) setError(mensajeDe(causa));
+        quitar(id);
         if (estaAbierta(id)) cerrarPrenda();
         return;
       }
-      // Otro dispositivo ya la está procesando: se muestra así.
+      // Otro dispositivo se adelantó: se muestra cómo está ahora.
       if (estado === 409) await cargar().catch(() => {});
-      if (estado !== 409 || cambio === "subiendo")
-        avisarDelFallo(
-          id,
-          cambio === "subiendo" ? "No pudimos cambiar la foto." : "No pudimos volver a procesar la prenda.",
-          causa,
-        );
+      // Quien quería reprocesarla y ya la ve procesándose no necesita un aviso.
+      const yaSeVe = cambio === "reprocesando" && enLista(id)?.estado === "procesando";
+      if (estado !== 409 || !yaSeVe) avisarDelFallo(id, queFallo, causa);
     } finally {
       setCambiosDeFoto((actuales) => ({ ...actuales, [id]: undefined }));
     }
   }
 
   const reprocesar = (id: string) =>
-    cambiarFoto(id, "reprocesando", "procesamiento", { method: "POST" });
+    cambiarFoto(id, {
+      cambio: "reprocesando",
+      ruta: "procesamiento",
+      init: { method: "POST" },
+      queFallo: "No pudimos volver a procesar la prenda.",
+    });
 
   function reemplazarFoto(id: string, foto: File) {
     olvidarFallos();
     if (foto.size > PESO_MAXIMO) return setErrorDePrenda({ id, mensaje: MENSAJE_PESO });
     const cuerpo = new FormData();
     cuerpo.set("foto", foto);
-    void cambiarFoto(id, "subiendo", "fotos/original", { method: "PUT", body: cuerpo });
+    void cambiarFoto(id, {
+      cambio: "subiendo",
+      ruta: "fotos/original",
+      init: { method: "PUT", body: cuerpo },
+      queFallo: "No pudimos cambiar la foto.",
+    });
   }
 
   /** Dice si la prenda ya no está. */
   async function borrar(id: string): Promise<boolean> {
     olvidarFallos();
+    borrando.current.add(id);
     try {
       await pedirApi(`/api/prendas/${id}`, { method: "DELETE" });
     } catch (causa) {
       // Si ya no existe, no hay nada que borrar: se quita de la pantalla igual.
-      if (!(causa instanceof ErrorDeApi && causa.estado === 404)) {
+      if (estadoDe(causa) !== 404) {
         avisarDelFallo(id, "No pudimos borrar la prenda.", causa);
         return false;
       }
+    } finally {
+      borrando.current.delete(id);
     }
-    version.current++;
-    setConfirmadas((actuales) => actuales?.filter((p) => p.id !== id) ?? null);
+    quitar(id);
     return true;
   }
 

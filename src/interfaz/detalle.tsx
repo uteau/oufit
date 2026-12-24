@@ -149,7 +149,13 @@ function CambiarFoto({ conError, ocupada, alReprocesar, alReemplazar }: PropsCam
     <details className="ayuda cambiar-foto" open={conError}>
       <summary>¿No te convence la foto?</summary>
       <p>Tus etiquetas se conservan. Si cambias la foto, la anterior se borra.</p>
-      <button type="button" className="boton" disabled={ocupada} onClick={alReprocesar}>
+      {/* Con "disabled" perdería el foco al pulsarlo con el teclado. */}
+      <button
+        type="button"
+        className="boton"
+        aria-disabled={ocupada}
+        onClick={ocupada ? undefined : alReprocesar}
+      >
         Volver a procesar
       </button>
       <div className="acciones">
@@ -224,7 +230,6 @@ function Etiquetas({ prenda, alCorregir }: Pick<PropsDetalle, "prenda" | "alCorr
     <div className="etiquetas">
       <Opciones
         campo="tipo"
-        titulo="Tipo"
         sugeridos={tipo?.origen === "ia"}
         elegidos={tipo ? [tipo.valor] : []}
         alElegir={(valor) => alCorregir({ tipo: valor })}
@@ -238,14 +243,12 @@ function Etiquetas({ prenda, alCorregir }: Pick<PropsDetalle, "prenda" | "alCorr
       />
       <Opciones
         campo="estilo"
-        titulo="Estilo"
         sugeridos={estilo?.origen === "ia"}
         elegidos={estilo ? [estilo.valor] : []}
         alElegir={(valor) => alCorregir({ estilo: valor })}
       />
       <Opciones
         campo="temporadas"
-        titulo="Temporada"
         nota="una o varias"
         varios
         sugeridos={temporadas?.origen === "ia"}

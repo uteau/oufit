@@ -137,12 +137,23 @@ test.each(["gemini-3.1-pro-preview", "gemini-flash-latest", "../../otro"])(
   },
 );
 
-test.each([undefined, "", "  "])("sin key (%j) no llama a Gemini", async (key) => {
+test.each([undefined, "", "  "])("sin key (%j) no llama a Gemini y lo explica", async (key) => {
   const { recibidas, direccion } = await geminiDeMentira(conEtiquetas({ tipo: "abrigo" }));
   const { prenda, registro } = await etiquetar({ key, direccion });
   expect(prenda.etiquetas).toEqual(SIN_ETIQUETAS);
   expect(recibidas).toEqual([]);
-  expect(registro()).toBe("");
+  expect(registro()).toMatch(/Sin sugerencias de la IA.*LLM_API_KEY/);
+});
+
+test("si Gemini no reconoce nada en la foto, el registro lo dice", async () => {
+  const { direccion } = await geminiDeMentira(
+    conEtiquetas({ tipo: "desconocido", color: "desconocido", estilo: "desconocido", temporadas: [] }),
+  );
+  const { id, prenda, registro } = await etiquetar({ key: KEY, direccion });
+  expect(prenda.etiquetas).toEqual(SIN_ETIQUETAS);
+  expect(registro()).toContain("Sin sugerencias de la IA");
+  expect(registro()).toContain(id);
+  expect(registro()).not.toContain(KEY);
 });
 
 const deError = (estado: number, status: string, reason?: string): Respuesta => ({
