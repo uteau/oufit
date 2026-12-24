@@ -1,0 +1,17 @@
+import type { PrendaJson } from "@/api/contrato";
+import { CAMPOS } from "@/closet/etiquetas";
+
+export const conMayuscula = (texto: string) => texto.charAt(0).toUpperCase() + texto.slice(1);
+
+/** Cómo se llama una prenda según su tipo; "Prenda" si aún no lo tiene. */
+export function nombreDe({ etiquetas }: PrendaJson): string {
+  const tipo = etiquetas.tipo?.valor;
+  if (!tipo) return "Prenda";
+  return tipo === "superior" || tipo === "inferior" ? `Prenda ${tipo}` : conMayuscula(tipo);
+}
+
+export const diaDeSubida = (prenda: PrendaJson) =>
+  new Date(prenda.creadaEn).toLocaleDateString("es", { day: "numeric", month: "long" });
+
+export const estaIncompleta = ({ etiquetas }: PrendaJson) =>
+  CAMPOS.some((campo) => etiquetas[campo] === null);

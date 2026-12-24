@@ -4,7 +4,7 @@ import sharp from "sharp";
 import { expect, test } from "vitest";
 import { FalloDelFotografo } from "@/closet/fotografo";
 import {
-  carpetaTemporal, esperarEstado, fotoGirada, fotoJpg, fotoPng, levantarApi, listar, pedir, subir,
+  carpetaTemporal, corregir, esperarEstado, fotoGirada, fotoJpg, fotoPng, levantarApi, listar, pedir, subir,
 } from "./ayudas";
 
 test("las prendas y sus fotos siguen ahí al reiniciar la app", async () => {
@@ -98,6 +98,42 @@ test("un clóset creado antes de guardar mensajes de error se abre con sus prend
   const [vieja] = await listar(api);
   expect(vieja?.id).toBe("vieja");
   expect(vieja?.error).toBe("No pudimos preparar la foto de catálogo. Tu foto original está guardada.");
+});
+
+test("un clóset creado antes de las etiquetas se abre con sus prendas y se puede etiquetar", async () => {
+  const carpeta = await carpetaTemporal();
+  const db = new DatabaseSync(join(carpeta, "oufit.db"));
+  db.exec(`
+    CREATE TABLE prendas (
+      id TEXT PRIMARY KEY, dueno_id TEXT NOT NULL, creada_en TEXT NOT NULL,
+      estado TEXT NOT NULL CHECK (estado IN ('procesando', 'lista', 'error')),
+      foto_original TEXT NOT NULL, foto_catalogo TEXT,
+      error TEXT, intentos INTEGER NOT NULL DEFAULT 0
+    ) STRICT;
+    CREATE INDEX prendas_por_dueno ON prendas (dueno_id, creada_en);
+    INSERT INTO prendas VALUES (
+      'vieja', 'dueno-de-prueba', '2026-12-23T10:00:00.000Z', 'lista',
+      'vieja/original.jpeg', 'vieja/catalogo.webp', NULL, 1
+    );
+  `);
+  db.close();
+
+  const { api } = await levantarApi({ carpeta });
+
+  const [vieja] = await listar(api);
+  expect(vieja).toEqual({
+    id: "vieja",
+    creadaEn: "2026-12-23T10:00:00.000Z",
+    estado: "lista",
+    error: null,
+    fotos: {
+      original: "/api/prendas/vieja/fotos/original",
+      catalogo: "/api/prendas/vieja/fotos/catalogo",
+    },
+    etiquetas: { tipo: null, color: null, estilo: null, temporadas: null },
+  });
+  await corregir(api, "vieja", { tipo: "calzado" });
+  expect((await listar(api))[0]?.etiquetas.tipo).toEqual({ valor: "calzado", origen: "dueno" });
 });
 
 test("si falla el Etiquetador, la prenda termina lista igual", async () => {

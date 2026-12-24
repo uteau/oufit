@@ -22,7 +22,7 @@ Todo ocurre en tu computadora, gratis y sin claves. Recortar una foto usa unos 7
 
 El celular y la computadora deben estar en el mismo wifi.
 
-oufit no tiene contraseña: mientras esté encendida, cualquiera en tu wifi puede ver y subir prendas. Úsala solo en una red de confianza.
+oufit no tiene contraseña: mientras esté encendida, cualquiera en tu wifi puede ver, subir, cambiar y borrar prendas. Úsala solo en una red de confianza.
 
 ### Si usas Windows con WSL2: ajuste de red, una sola vez
 

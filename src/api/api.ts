@@ -1,9 +1,12 @@
 import type { Closet, CualFoto, Prenda } from "@/closet/closet";
+import { EtiquetaNoAdmitida, leerCambios } from "@/closet/etiquetas";
 import { FotoNoAdmitida, TIPOS_DE_FOTO } from "@/closet/foto";
 import { MENSAJE_PESO, PESO_MAXIMO, type ErrorJson, type ListaJson, type PrendaJson } from "./contrato";
 
 /** Lo que el formulario añade alrededor de la foto. */
 const MARGEN_DEL_FORMULARIO = 64 * 1024;
+
+const NO_ESTA = "No encontramos esa prenda.";
 
 export type Api = (peticion: Request) => Promise<Response>;
 
@@ -16,6 +19,7 @@ const aJson = (prenda: Prenda): PrendaJson => ({
     original: `/api/prendas/${prenda.id}/fotos/original`,
     catalogo: prenda.tieneCatalogo ? `/api/prendas/${prenda.id}/fotos/catalogo` : null,
   },
+  etiquetas: prenda.etiquetas,
 });
 
 const error = (estado: number, mensaje: string) =>
@@ -72,7 +76,23 @@ export function crearApi(closet: Closet): Api {
 
   function consultar(id: string) {
     const prenda = closet.consultar(id);
-    return prenda ? Response.json(aJson(prenda)) : error(404, "No encontramos esa prenda.");
+    return prenda ? Response.json(aJson(prenda)) : error(404, NO_ESTA);
+  }
+
+  async function corregir(peticion: Request, id: string) {
+    try {
+      // Un cuerpo que no es JSON se rechaza igual que uno que no describe etiquetas.
+      const cambios = leerCambios(await peticion.json().catch(() => null));
+      const prenda = closet.corregir(id, cambios);
+      return prenda ? Response.json(aJson(prenda)) : error(404, NO_ESTA);
+    } catch (causa) {
+      if (!(causa instanceof EtiquetaNoAdmitida)) throw causa;
+      return error(400, causa.message);
+    }
+  }
+
+  async function borrar(id: string) {
+    return (await closet.borrar(id)) ? new Response(null, { status: 204 }) : error(404, NO_ESTA);
   }
 
   async function servirFoto(id: string, cual: CualFoto) {
@@ -89,16 +109,18 @@ export function crearApi(closet: Closet): Api {
 
   async function atender(peticion: Request): Promise<Response> {
     const { method: metodo } = peticion;
-    const [api, recurso, id, fotos, cual, ...resto] = new URL(peticion.url).pathname
+    const [api, recurso, id, parte, cual, ...resto] = new URL(peticion.url).pathname
       .split("/")
       .slice(1);
 
     if (api === "api" && recurso === "prendas" && resto.length === 0) {
       if (!id && metodo === "POST") return subir(peticion);
       if (!id && metodo === "GET") return listar();
-      if (id && !fotos && metodo === "GET") return consultar(id);
-      if (id && fotos === "fotos" && metodo === "GET" && (cual === "original" || cual === "catalogo"))
+      if (id && !parte && metodo === "GET") return consultar(id);
+      if (id && !parte && metodo === "DELETE") return borrar(id);
+      if (id && parte === "fotos" && metodo === "GET" && (cual === "original" || cual === "catalogo"))
         return servirFoto(id, cual);
+      if (id && parte === "etiquetas" && !cual && metodo === "PATCH") return corregir(peticion, id);
     }
     return error(404, "Esa dirección no existe.");
   }

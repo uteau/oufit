@@ -1,11 +1,15 @@
 "use client";
 
-import type { ChangeEvent } from "react";
+import { Suspense, type ChangeEvent, type MouseEvent } from "react";
 import type { PrendaJson } from "@/api/contrato";
+import { DetalleAbierto } from "./detalle";
+import { abrirPrenda, direccionDe } from "./prenda-abierta";
+import { diaDeSubida, estaIncompleta, nombreDe } from "./textos";
 import { useCloset } from "./use-closet";
 
 export function Closet() {
-  const { prendas, subiendo, error, subir, reintentar } = useCloset();
+  const closet = useCloset();
+  const { prendas, subiendo, error, subir, reintentar } = closet;
   const vacio = prendas?.length === 0;
 
   return (
@@ -58,6 +62,11 @@ export function Closet() {
           <BotonDeFoto texto="Elegir de la galería" alElegir={subir} inactivo={subiendo} />
         </div>
       </footer>
+
+      {/* Lee la dirección, que no se conoce al compilar la página: por eso va en su Suspense. */}
+      <Suspense>
+        <DetalleAbierto closet={closet} />
+      </Suspense>
     </>
   );
 }
@@ -73,17 +82,29 @@ function Guia() {
 }
 
 function Prenda({ prenda }: { prenda: PrendaJson }) {
-  const dia = new Date(prenda.creadaEn).toLocaleDateString("es", { day: "numeric", month: "long" });
   const estado = prenda.estado === "procesando" ? "Procesando…" : prenda.error;
+
+  function abrir(evento: MouseEvent) {
+    // Deja que el navegador abra otra pestaña si así se lo piden.
+    if (evento.ctrlKey || evento.metaKey || evento.shiftKey) return;
+    evento.preventDefault();
+    abrirPrenda(prenda.id);
+  }
+
   return (
     <li className="prenda" data-estado={prenda.estado}>
-      <img
-        src={prenda.fotos.catalogo ?? prenda.fotos.original}
-        alt={`Prenda subida el ${dia}`}
-        loading="lazy"
-        decoding="async"
-      />
-      {estado && <span className="estado">{estado}</span>}
+      <a href={direccionDe(prenda.id)} onClick={abrir}>
+        <img
+          src={prenda.fotos.catalogo ?? prenda.fotos.original}
+          alt={`${nombreDe(prenda)}, subida el ${diaDeSubida(prenda)}`}
+          loading="lazy"
+          decoding="async"
+        />
+        {estado && <span className="estado">{estado}</span>}
+        {prenda.estado !== "procesando" && estaIncompleta(prenda) && (
+          <span className="incompleta">Faltan etiquetas</span>
+        )}
+      </a>
     </li>
   );
 }

@@ -57,6 +57,16 @@ export function subir(api: Api, foto: Uint8Array<ArrayBuffer>, nombre = "prenda.
   return pedir(api, "/api/prendas", { method: "POST", body: cuerpo });
 }
 
+export const corregir = (api: Api, id: string, cambios: unknown) =>
+  pedir(api, `/api/prendas/${id}/etiquetas`, {
+    method: "PATCH",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(cambios),
+  });
+
+export const borrar = (api: Api, id: string) =>
+  pedir(api, `/api/prendas/${id}`, { method: "DELETE" });
+
 export async function listar(api: Api): Promise<PrendaJson[]> {
   return ((await (await pedir(api, "/api/prendas")).json()) as { prendas: PrendaJson[] }).prendas;
 }
