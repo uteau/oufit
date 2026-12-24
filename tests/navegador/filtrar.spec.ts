@@ -1,6 +1,6 @@
 import type { Page } from "@playwright/test";
 import sharp from "sharp";
-import { expect, test, type App } from "./app";
+import { expect, opcion, test, type App } from "./app";
 
 const foto = () =>
   sharp({ create: { width: 40, height: 30, channels: 3, background: "#a33" } }).jpeg().toBuffer();
@@ -40,7 +40,7 @@ test("combinar filtros, abrir una prenda, volver y quitarlos uno a uno", async (
 
   await page.getByRole("button", { name: "Filtrar" }).click();
   const hoja = page.getByRole("dialog", { name: "Filtrar" });
-  await hoja.getByLabel("Abrigo").click();
+  await opcion(hoja, "Tipo", "Abrigo").click();
   await hoja.getByLabel("Negro").click();
   await expect(hoja.getByLabel("Negro")).toBeChecked();
   await hoja.getByRole("button", { name: "Ver 1 prenda" }).click();
@@ -62,6 +62,47 @@ test("combinar filtros, abrir una prenda, volver y quitarlos uno a uno", async (
   await page.getByRole("button", { name: "Quitar el filtro Abrigo" }).click();
   await expect(prendas).toHaveCount(3);
   expect(new URL(page.url()).search).toBe("");
+});
+
+test("las clases se ofrecen al elegir su tipo y se van con él", async ({ page, app }) => {
+  await agregar(page, app, { tipo: "superior", clase: "camisa", estampado: "rayas" });
+  await agregar(page, app, { tipo: "superior", clase: "polera", estampado: "otro" });
+  await agregar(page, app, { tipo: "abrigo", clase: "abrigo" });
+  await page.goto(app.url);
+  const prendas = page.getByRole("main").getByRole("link");
+  await page.getByRole("button", { name: "Filtrar" }).click();
+  const hoja = page.getByRole("dialog", { name: "Filtrar" });
+  const clases = hoja.getByRole("group", { name: "Clase" });
+  await expect(opcion(hoja, "Tipo", "Superior")).toBeVisible();
+  await expect(clases).toBeHidden();
+
+  await opcion(hoja, "Tipo", "Superior").click();
+  await expect(clases.getByRole("checkbox")).toHaveCount(7);
+  await opcion(hoja, "Tipo", "Abrigo").click();
+  await expect(clases.getByRole("checkbox")).toHaveCount(12);
+  await opcion(hoja, "Clase", "Camisa").click();
+  await opcion(hoja, "Clase", "Abrigo").click();
+  await expect(hoja.getByRole("button", { name: "Ver 2 prendas" })).toBeVisible();
+  // Quitar un tipo en la hoja quita solo sus clases.
+  await opcion(hoja, "Tipo", "Abrigo").click();
+  await expect(clases.getByRole("checkbox")).toHaveCount(7);
+  await opcion(hoja, "Estampado", "Rayas").click();
+  await hoja.getByRole("button", { name: "Ver 1 prenda" }).click();
+  await expect(hoja).toBeHidden();
+  await expect(prendas).toHaveCount(1);
+  expect(new URL(page.url()).search).toBe("?tipo=superior&clase=camisa&estampado=rayas");
+
+  // También al quitarlo desde el clóset.
+  await page.getByRole("button", { name: "Quitar el filtro Superior" }).click();
+  await expect(page.getByRole("button", { name: "Quitar el filtro Camisa" })).toBeHidden();
+  expect(new URL(page.url()).search).toBe("?estampado=rayas");
+
+  // Sin un título al lado, estos dos nombres no bastan.
+  await page.goto(`${app.url}/?tipo=abrigo&clase=abrigo&estampado=otro`);
+  for (const nombre of ["Abrigo", "Clase: abrigo", "Estampado: otro"])
+    await expect(
+      page.getByRole("button", { name: `Quitar el filtro ${nombre}`, exact: true }),
+    ).toBeVisible();
 });
 
 test("si nada coincide, lo dice y ofrece quitar los filtros", async ({ page, app }) => {
@@ -130,7 +171,7 @@ test("los filtros elegidos durante una subida se conservan al terminar", async (
   const terminar = await subirDespacio(page);
   await page.getByRole("button", { name: "Filtrar" }).click();
   const hoja = page.getByRole("dialog", { name: "Filtrar" });
-  await hoja.getByLabel("Vestido").click();
+  await opcion(hoja, "Tipo", "Vestido").click();
 
   await terminar();
   await hoja.getByRole("button", { name: "Ver 1 prenda" }).click();
@@ -152,7 +193,7 @@ test('"atrás" con los filtros abiertos los cierra, conserva lo elegido y no sal
   const filtrar = page.getByRole("button", { name: "Filtrar" });
 
   await filtrar.click();
-  await hoja.getByLabel("Abrigo").click();
+  await opcion(hoja, "Tipo", "Abrigo").click();
   await expect(hoja.getByRole("button", { name: "Ver 1 prenda" })).toBeVisible();
   await page.goBack();
 
@@ -175,7 +216,7 @@ test('"atrás" con los filtros abiertos los cierra, conserva lo elegido y no sal
   await filtrar.click();
   await expect(hoja).toBeVisible();
   await page.reload();
-  await hoja.getByLabel("Vestido").click();
+  await opcion(hoja, "Tipo", "Vestido").click();
   await hoja.getByRole("button", { name: "Ver 2 prendas" }).click();
   await expect(hoja).toBeHidden();
   await expect(prendas).toHaveCount(2);

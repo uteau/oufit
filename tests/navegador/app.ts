@@ -1,4 +1,4 @@
-import { test as base } from "@playwright/test";
+import { test as base, type Locator } from "@playwright/test";
 import { spawn, type ChildProcess } from "node:child_process";
 import { once } from "node:events";
 import { mkdtemp, rm } from "node:fs/promises";
@@ -7,6 +7,10 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 
 export { expect } from "@playwright/test";
+
+/** "Abrigo" y "Vestido" son tipo y también clase: hay que decir de qué grupo es la opción. */
+export const opcion = (donde: Locator, grupo: string, nombre: string) =>
+  donde.getByRole("group", { name: grupo }).getByLabel(nombre, { exact: true });
 
 export interface App {
   url: string;

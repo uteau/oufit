@@ -1,13 +1,13 @@
 "use client";
 
 import { useEffect, useRef, type MouseEvent } from "react";
-import { CAMPOS } from "@/closet/etiquetas";
+import { CAMPOS, CLASES, VALORES, type Campo } from "@/closet/etiquetas";
 import type { Filtros } from "@/closet/filtros";
 import {
   alternarFiltro, cerrarHojaDeFiltros, ponerFiltros, quitarFiltros, type Filtro,
 } from "./filtros-activos";
 import { Opciones } from "./opciones";
-import { conMayuscula, cuantasPrendas } from "./textos";
+import { cuantasPrendas, nombreDeFiltro } from "./textos";
 import { useDialogo } from "./use-dialogo";
 
 interface PropsFiltrosActivos {
@@ -36,13 +36,13 @@ export function FiltrosActivos({ activos, alQuitar }: PropsFiltrosActivos) {
           key={`${filtro.campo} ${filtro.valor}`}
           type="button"
           className="opcion activa"
-          aria-label={`Quitar el filtro ${conMayuscula(filtro.valor)}`}
+          aria-label={`Quitar el filtro ${nombreDeFiltro(filtro.campo, filtro.valor)}`}
           onClick={() => {
             alternarFiltro(filtro);
             alQuitar();
           }}
         >
-          {conMayuscula(filtro.valor)}
+          {nombreDeFiltro(filtro.campo, filtro.valor)}
           <span aria-hidden="true">×</span>
         </button>
       ))}
@@ -56,6 +56,10 @@ interface PropsHoja {
   /** Cuántas prendas coinciden con lo elegido hasta ahora. */
   coincidencias: number;
 }
+
+/** Las clases son muchas: solo se ofrecen las de los tipos elegidos. */
+const seOfrecen = (campo: Campo, { tipo }: Filtros) =>
+  campo === "clase" ? tipo.flatMap((uno) => [...CLASES[uno]]) : VALORES[campo];
 
 /** Sube desde abajo, al alcance del pulgar. Cada toque filtra al instante. */
 export function HojaDeFiltros({ filtros, hayActivos, coincidencias }: PropsHoja) {
@@ -83,10 +87,11 @@ export function HojaDeFiltros({ filtros, hayActivos, coincidencias }: PropsHoja)
     >
       <div className="contenido-hoja etiquetas">
         <h2 id="titulo-hoja">Filtrar</h2>
-        {CAMPOS.map((campo) => (
+        {CAMPOS.filter((campo) => seOfrecen(campo, filtros).length > 0).map((campo) => (
           <Opciones
             key={campo}
             campo={campo}
+            valores={seOfrecen(campo, filtros)}
             varios
             elegidos={filtros[campo]}
             alElegir={(valor) => alternarFiltro({ campo, valor })}

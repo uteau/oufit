@@ -33,8 +33,9 @@ export function useCloset() {
   const [subiendo, setSubiendo] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [errorDePrenda, setErrorDePrenda] = useState<{ id: string; mensaje: string } | null>(null);
-  // Se muestran encima de lo confirmado, para que cada toque se vea al instante.
-  const [cambios, setCambios] = useState<Record<string, CambiosDeEtiquetas>>({});
+  // Se muestran encima de lo confirmado, para que cada toque se vea al instante. En su orden:
+  // un tipo elegido después de una clase la quita, y elegido antes, no.
+  const [cambios, setCambios] = useState<Record<string, CambiosDeEtiquetas[]>>({});
   // Prendas con un cambio de foto pedido y aún sin respuesta.
   const [cambiosDeFoto, setCambiosDeFoto] = useState<Record<string, CambioDeFoto | undefined>>({});
   const guardado = useRef({ cola: Promise.resolve(), pendientes: 0 });
@@ -80,7 +81,7 @@ export function useCloset() {
 
   const prendas = confirmadas?.map((p) => ({
     ...p,
-    etiquetas: conCambios(p.etiquetas, cambios[p.id] ?? {}),
+    etiquetas: (cambios[p.id] ?? []).reduce(conCambios, p.etiquetas),
   })) ?? null;
 
   const hayPendientes =
@@ -145,7 +146,7 @@ export function useCloset() {
     if (!prenda) return;
     olvidarFallos();
     const nuevos = typeof correccion === "function" ? correccion(prenda.etiquetas) : correccion;
-    setCambios((actuales) => ({ ...actuales, [id]: { ...actuales[id], ...nuevos } }));
+    setCambios((actuales) => ({ ...actuales, [id]: [...(actuales[id] ?? []), nuevos] }));
     const { current: guardando } = guardado;
     guardando.pendientes++;
     guardando.cola = guardando.cola.then(async () => {
@@ -155,7 +156,7 @@ export function useCloset() {
           typeof correccion === "function"
             ? correccion((await pedirApi<PrendaJson>(`/api/prendas/${id}`)).etiquetas)
             : correccion;
-        await pedirApi<PrendaJson>(`/api/prendas/${id}/etiquetas`, {
+        const guardada = await pedirApi<PrendaJson>(`/api/prendas/${id}/etiquetas`, {
           method: "PATCH",
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify(porGuardar),
@@ -165,7 +166,13 @@ export function useCloset() {
         actualizar((p) =>
           p.id === id ? { ...p, etiquetas: conCambios(p.etiquetas, porGuardar) } : p,
         );
+        // Si otro dispositivo cambió el tipo antes, la clase que se ve aquí ya no existe.
+        // No se copia de la respuesta, que también pudo quedar vieja: se vuelve a consultar.
+        if (guardada.etiquetas.clase?.valor !== enLista(id)?.etiquetas.clase?.valor)
+          await cargar().catch(() => {});
       } catch (causa) {
+        // El tipo pudo cambiar en otra parte y la clase ya no sirve: se muestran las de ahora.
+        if (estadoDe(causa) === 400) await cargar().catch(() => {});
         avisarDelFallo(id, "No pudimos guardar las etiquetas.", causa);
       }
       // Lo que no se pudo guardar vuelve a verse como lo tiene el servidor.

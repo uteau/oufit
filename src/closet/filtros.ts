@@ -23,7 +23,10 @@ export const filtrosDe = (parametros: URLSearchParams) =>
 /** Como `filtrosDe`, pero lanza `EtiquetaNoAdmitida` ante lo que no es un filtro. */
 export function leerFiltros(parametros: URLSearchParams): Filtros {
   for (const [nombre, valor] of parametros) {
-    const campo = campoDe(nombre, "Solo se puede filtrar por tipo, color, estilo y temporadas.");
+    const campo = campoDe(
+      nombre,
+      "Solo se puede filtrar por tipo, clase, color, estampado, estilo y temporadas.",
+    );
     if (!listaDe(campo).includes(valor)) throw fueraDeLaLista(campo);
   }
   return filtrosDe(parametros);

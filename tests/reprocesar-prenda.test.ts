@@ -58,7 +58,9 @@ test("reprocesar cambia la foto de catálogo y su dirección, y conserva la orig
   expect(await readdir(join(carpeta, "fotos", id))).toHaveLength(2);
   expect(despues.etiquetas).toEqual({
     tipo: { valor: "vestido", origen: "ia" },
+    clase: null,
     color: { valor: "gris", origen: "dueno" },
+    estampado: null,
     estilo: null,
     temporadas: { valor: ["invierno"], origen: "dueno" },
   });

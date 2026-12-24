@@ -9,7 +9,9 @@ import {
 import { corregir, esperarSugerencias, levantarApi, listar, reprocesar, subir } from "./ayudas";
 
 const KEY = "key-secreta-de-prueba";
-const SIN_ETIQUETAS = { tipo: null, color: null, estilo: null, temporadas: null };
+const SIN_ETIQUETAS = {
+  tipo: null, clase: null, color: null, estampado: null, estilo: null, temporadas: null,
+};
 
 interface Peticion {
   metodo: string;
@@ -89,14 +91,16 @@ async function etiquetar(opciones: OpcionesDeGemini) {
 
 test("con key, una prenda nueva recibe las etiquetas que sugiere Gemini", async () => {
   const { recibidas, direccion } = await geminiDeMentira(
-    conEtiquetas({ tipo: "abrigo", color: "marrón", estilo: "desconocido", temporadas: ["otoño", "invierno"] }),
+    conEtiquetas({ tipo: "abrigo", clase: "blazer", color: "marrón", estampado: "cuadros", estilo: "desconocido", temporadas: ["otoño", "invierno"] }),
   );
 
   const { api, prenda, registro } = await etiquetar({ key: ` ${KEY}\n`, direccion });
 
   expect(prenda.etiquetas).toEqual({
     tipo: { valor: "abrigo", origen: "ia" },
+    clase: { valor: "blazer", origen: "ia" },
     color: { valor: "marrón", origen: "ia" },
+    estampado: { valor: "cuadros", origen: "ia" },
     estilo: null,
     temporadas: { valor: ["otoño", "invierno"], origen: "ia" },
   });
@@ -111,6 +115,14 @@ test("con key, una prenda nueva recibe las etiquetas que sugiere Gemini", async 
   expect({ mimeType, format, width, height, exif }).toEqual({
     mimeType: "image/jpeg", format: "jpeg", width: 768, height: 1024, exif: undefined,
   });
+
+  // Se le piden la clase y el estampado, con las palabras del dueño y la regla de los chalecos.
+  const { schema } = cuerpo.generationConfig.responseFormat.text;
+  expect(schema.required).toEqual(expect.arrayContaining(["clase", "estampado"]));
+  expect(schema.properties.clase.enum).toEqual(expect.arrayContaining(["polera", "blazer", "jockey"]));
+  expect(schema.properties.estampado.enum).toEqual(expect.arrayContaining(["liso", "gráfico o logo"]));
+  const instrucciones: string = cuerpo.contents[0].parts[1].text;
+  expect(instrucciones).toMatch(/todo chaleco, tejido o acolchado, es "superior"/i);
 
   // La key no sale del servidor.
   expect(JSON.stringify([prenda, await listar(api)])).not.toContain(KEY);

@@ -1,6 +1,6 @@
 import type { Locator, Page } from "@playwright/test";
 import sharp from "sharp";
-import { expect, test } from "./app";
+import { expect, opcion, test } from "./app";
 
 const elegir = (page: Page, buffer: Buffer) =>
   page
@@ -128,7 +128,18 @@ test("abrir una prenda, etiquetarla y borrarla", async ({ page, app }) => {
   await page.getByRole("link", { name: /^Prenda, subida el/ }).click();
   const detalle = page.getByRole("dialog");
   await expect(detalle.getByRole("img", { name: "Prenda" })).toBeVisible();
-  for (const etiqueta of ["Vestido", "Abrigo", "Negro", "Formal", "Otoño", "Invierno"])
+  const clases = detalle.getByRole("group", { name: "Clase" });
+  await expect(clases.getByText("Elige primero el tipo.")).toBeVisible();
+  await expect(clases.getByRole("radio")).toHaveCount(0);
+  await opcion(detalle, "Tipo", "Vestido").check();
+  await expect(clases.getByRole("radio")).toHaveCount(2);
+  await opcion(detalle, "Clase", "Enterizo").check();
+  // Con otro tipo se ofrecen otras clases, y la elegida se va.
+  await opcion(detalle, "Tipo", "Abrigo").check();
+  await expect(clases.getByRole("radio")).toHaveCount(5);
+  await expect(clases.getByRole("radio", { checked: true })).toHaveCount(0);
+  await opcion(detalle, "Clase", "Blazer").check();
+  for (const etiqueta of ["Negro", "Liso", "Formal", "Otoño", "Invierno"])
     await detalle.getByLabel(etiqueta).check();
   await detalle.getByLabel("Otoño").uncheck();
   await detalle.getByLabel("Primavera").check();
@@ -142,7 +153,8 @@ test("abrir una prenda, etiquetarla y borrarla", async ({ page, app }) => {
   await expect(page.getByText("Negro · primavera, invierno")).toBeVisible();
   await page.reload();
   await page.getByRole("link", { name: /^Abrigo, subida el/ }).click();
-  for (const etiqueta of ["Abrigo", "Negro", "Formal", "Primavera", "Invierno"])
+  await expect(opcion(detalle, "Tipo", "Abrigo")).toBeChecked();
+  for (const etiqueta of ["Blazer", "Negro", "Liso", "Formal", "Primavera", "Invierno"])
     await expect(detalle.getByLabel(etiqueta)).toBeChecked();
   await expect(detalle.getByLabel("Otoño")).not.toBeChecked();
 
@@ -170,17 +182,36 @@ test("si no se puede guardar una etiqueta, lo dice y muestra la que sigue guarda
   await expect(page.getByText("Faltan etiquetas")).toBeVisible();
   // Al entrar por la dirección no hay clóset detrás en el historial.
   await page.goto(app.url + (await page.getByRole("link").getAttribute("href")));
-  await detalle.getByLabel("Abrigo").check();
+  await opcion(detalle, "Tipo", "Abrigo").check();
   await page.waitForLoadState("networkidle");
 
   await page.route("**/etiquetas", (r) => r.abort());
-  await detalle.getByLabel("Vestido").click();
+  await opcion(detalle, "Tipo", "Vestido").click();
 
   await expect(detalle.getByText(SIN_CONEXION)).toBeVisible();
-  await expect(detalle.getByLabel("Abrigo")).toBeChecked();
+  await expect(opcion(detalle, "Tipo", "Abrigo")).toBeChecked();
   await page.getByRole("button", { name: "Volver al clóset" }).click();
   await expect(detalle).toBeHidden();
   await expect(page.getByText("1 prenda")).toBeVisible();
+});
+
+test("si el tipo cambió en otro dispositivo, elegir una clase lo explica y ofrece las que sirven", async ({
+  page,
+  app,
+}) => {
+  const detalle = await abrirNueva(page, app.url, await foto(40, 30).toBuffer());
+  await opcion(detalle, "Tipo", "Superior").check();
+  await page.waitForLoadState("networkidle");
+  const id = new URL(page.url()).searchParams.get("prenda");
+  await page.request.patch(`${app.url}/api/prendas/${id}/etiquetas`, { data: { tipo: "abrigo" } });
+
+  await opcion(detalle, "Clase", "Camisa").click();
+
+  await expect(detalle.getByText("La clase camisa no es del tipo abrigo.")).toBeVisible();
+  await expect(opcion(detalle, "Tipo", "Abrigo")).toBeChecked();
+  await opcion(detalle, "Clase", "Blazer").check();
+  await expect(detalle.getByRole("alert")).toBeEmpty();
+  await expect(opcion(detalle, "Clase", "Blazer")).toBeChecked();
 });
 
 test("una prenda que ya se borró en otro dispositivo sale de la pantalla al borrarla", async ({
@@ -285,7 +316,7 @@ test("comparar el antes y el después, y cambiar la foto sin perder las etiqueta
   app,
 }) => {
   const detalle = await abrirNueva(page, app.url, await foto(1200, 1600).toBuffer());
-  await detalle.getByLabel("Abrigo").check();
+  await opcion(detalle, "Tipo", "Abrigo").check();
 
   await detalle.getByRole("button", { name: "Comparar con la foto original" }).click();
   const original = detalle.getByRole("img", { name: "Antes: tu foto" });
@@ -303,7 +334,7 @@ test("comparar el antes y el después, y cambiar la foto sin perder las etiqueta
     imagen.evaluate((img: HTMLImageElement) => img.naturalWidth);
   await expect.poll(() => ancho(original)).toBe(800);
   await expect.poll(() => ancho(catalogo)).toBe(800);
-  await expect(detalle.getByLabel("Abrigo")).toBeChecked();
+  await expect(opcion(detalle, "Tipo", "Abrigo")).toBeChecked();
   await detalle.getByRole("button", { name: "Ver en grande" }).click();
   await expect(detalle.getByRole("img", { name: "Abrigo" })).toBeVisible();
 });
@@ -465,7 +496,7 @@ test("una etiqueta corregida mientras se sube otra foto no vuelve a la anterior"
   app,
 }) => {
   const detalle = await abrirNueva(page, app.url, await foto(40, 30).toBuffer());
-  await detalle.getByLabel("Vestido").check();
+  await opcion(detalle, "Tipo", "Vestido").check();
   await page.waitForLoadState("networkidle");
   const { prendas } = await (await page.request.get(`${app.url}/api/prendas`)).json();
   const responder = Promise.withResolvers<void>();
@@ -481,12 +512,12 @@ test("una etiqueta corregida mientras se sube otra foto no vuelve a la anterior"
     name: "otra.jpg", mimeType: "image/jpeg", buffer: await foto(40, 30).toBuffer(),
   });
   const guardada = page.waitForResponse("**/etiquetas");
-  await detalle.getByLabel("Abrigo").check();
+  await opcion(detalle, "Tipo", "Abrigo").check();
   await guardada;
   responder.resolve();
 
   await expect(detalle.getByText("Preparando la foto de catálogo…")).toBeVisible();
-  await expect(detalle.getByLabel("Abrigo")).toBeChecked();
+  await expect(opcion(detalle, "Tipo", "Abrigo")).toBeChecked();
 });
 
 test("la cuadrícula usa fotos ligeras y el detalle, la completa", async ({ page, app }) => {

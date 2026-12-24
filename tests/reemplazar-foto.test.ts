@@ -35,7 +35,9 @@ test("reemplazar la foto rehace la de catálogo, borra las anteriores y conserva
   expect(await descargar(api, lista.fotos.catalogo!)).toEqual(nueva);
   expect(lista.etiquetas).toEqual({
     tipo: { valor: "abrigo", origen: "ia" },
+    clase: null,
     color: { valor: "gris", origen: "dueno" },
+    estampado: null,
     estilo: null,
     temporadas: null,
   });

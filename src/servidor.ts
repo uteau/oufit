@@ -33,7 +33,10 @@ function elegirEtiquetador(): Etiquetador {
     return {
       async sugerir() {
         if (simulado === "simulado-lento") await new Promise((r) => setTimeout(r, 4000));
-        return { tipo: "abrigo", color: "negro", estilo: "formal", temporadas: ["otoño", "invierno"] };
+        return {
+          tipo: "abrigo", clase: "chaqueta", color: "negro", estampado: "liso",
+          estilo: "formal", temporadas: ["otoño", "invierno"],
+        };
       },
     };
   return crearEtiquetadorDeGemini({

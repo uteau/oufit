@@ -4,7 +4,7 @@ import { mkdir, readdir, readFile, rm, writeFile } from "node:fs/promises";
 import { basename, extname, join, parse } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import type { Etiquetador } from "./etiquetador";
-import { soloAdmitidas, type CambiosDeEtiquetas, type Etiquetas } from "./etiquetas";
+import { comprobarClase, soloAdmitidas, type CambiosDeEtiquetas, type Etiquetas } from "./etiquetas";
 import {
   COLUMNA_ETIQUETAS, crearTablaDeEtiquetas, fijarEtiquetas, leerEtiquetas,
 } from "./etiquetas-guardadas";
@@ -50,7 +50,10 @@ export interface Closet {
   listar(filtros?: Filtros): Prenda[];
   consultar(id: string): Prenda | null;
   foto(id: string, cual: CualFoto): Promise<Foto | null>;
-  /** Fija etiquetas en nombre del dueño. Devuelve null si la prenda no existe. */
+  /**
+   * Fija etiquetas en nombre del dueño. Devuelve null si la prenda no existe.
+   * Lanza `EtiquetaNoAdmitida` si la clase no es del tipo de la prenda.
+   */
   corregir(id: string, cambios: CambiosDeEtiquetas): Prenda | null;
   /**
    * Repite la foto de catálogo a partir de la original; la anterior se ve hasta que haya otra.
@@ -348,7 +351,9 @@ export function abrirCloset({ carpeta, duenoId, fotografo, etiquetador }: Opcion
     },
 
     corregir(id, cambios) {
-      if (!buscar(id)) return null;
+      const fila = buscar(id);
+      if (!fila) return null;
+      comprobarClase(leerEtiquetas(fila.etiquetas), cambios);
       fijarEtiquetas(db, id, cambios, "dueno");
       return aPrenda(buscar(id)!);
     },

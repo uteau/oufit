@@ -137,7 +137,9 @@ test("un clóset creado antes de las etiquetas se abre con sus prendas y se pued
       original: "/api/prendas/vieja/fotos/original?miniatura=1",
       catalogo: "/api/prendas/vieja/fotos/catalogo?miniatura=1",
     },
-    etiquetas: { tipo: null, color: null, estilo: null, temporadas: null },
+    etiquetas: {
+      tipo: null, clase: null, color: null, estampado: null, estilo: null, temporadas: null,
+    },
   });
   await corregir(api, "vieja", { tipo: "calzado" });
   expect((await listar(api))[0]?.etiquetas.tipo).toEqual({ valor: "calzado", origen: "dueno" });
@@ -194,6 +196,72 @@ test("un clóset creado antes de separar las sugerencias se abre igual y no env�
     tipo: { valor: "calzado", origen: "dueno" },
     color: { valor: "negro", origen: "ia" },
   });
+});
+
+test("un clóset de la v1 conserva sus prendas y etiquetas, y no envía ninguna foto a la IA", async () => {
+  const carpeta = await carpetaTemporal();
+  const db = new DatabaseSync(join(carpeta, "oufit.db"));
+  db.exec(`
+    CREATE TABLE prendas (
+      id TEXT PRIMARY KEY, dueno_id TEXT NOT NULL, creada_en TEXT NOT NULL,
+      estado TEXT NOT NULL CHECK (estado IN ('procesando', 'lista', 'error')),
+      foto_original TEXT NOT NULL, foto_catalogo TEXT,
+      error TEXT, intentos INTEGER NOT NULL DEFAULT 0, por_etiquetar INTEGER NOT NULL DEFAULT 0
+    ) STRICT;
+    CREATE INDEX prendas_por_dueno ON prendas (dueno_id, creada_en);
+    CREATE TABLE etiquetas (
+      prenda_id TEXT NOT NULL REFERENCES prendas (id) ON DELETE CASCADE,
+      campo TEXT NOT NULL, valor TEXT NOT NULL,
+      origen TEXT NOT NULL CHECK (origen IN ('dueno', 'ia')),
+      PRIMARY KEY (prenda_id, campo, valor)
+    ) STRICT;
+    INSERT INTO prendas VALUES
+      ('completa', 'dueno-de-prueba', '2026-12-24T10:00:00.000Z', 'lista',
+       'completa/original-a.jpeg', 'completa/catalogo-b.jpeg', NULL, 1, 0),
+      ('a-medias', 'dueno-de-prueba', '2026-12-23T10:00:00.000Z', 'lista',
+       'a-medias/original-a.jpeg', 'a-medias/catalogo-b.jpeg', NULL, 1, 0);
+    INSERT INTO etiquetas VALUES
+      ('completa', 'tipo', 'superior', 'ia'), ('completa', 'color', 'negro', 'dueno'),
+      ('completa', 'estilo', 'casual', 'ia'),
+      ('completa', 'temporadas', 'otoño', 'dueno'), ('completa', 'temporadas', 'invierno', 'dueno'),
+      ('a-medias', 'tipo', 'abrigo', 'dueno'), ('a-medias', 'temporadas', '', 'dueno');
+  `);
+  db.close();
+  const foto = await fotoJpg();
+  for (const id of ["completa", "a-medias"]) {
+    await mkdir(join(carpeta, "fotos", id), { recursive: true });
+    for (const nombre of ["original-a", "catalogo-b"])
+      await writeFile(join(carpeta, "fotos", id, `${nombre}.jpeg`), foto);
+  }
+  let enviadas = 0;
+
+  const { api } = await levantarApi({
+    carpeta, etiquetador: { sugerir: async () => (enviadas++, null) },
+  });
+  const viejas = await listar(api);
+  // Al terminar otra prenda, las viejas ya habrían pasado por la cola.
+  const { id } = await (await subir(api, foto)).json();
+  await esperarSugerencias(api, id);
+
+  expect(enviadas).toBe(1);
+  expect((await listar(api)).slice(1)).toEqual(viejas);
+  expect(viejas.map((p) => [p.id, p.estado, p.etiquetando, p.etiquetas])).toEqual([
+    ["completa", "lista", false, {
+      tipo: { valor: "superior", origen: "ia" },
+      clase: null,
+      color: { valor: "negro", origen: "dueno" },
+      estampado: null,
+      estilo: { valor: "casual", origen: "ia" },
+      temporadas: { valor: ["otoño", "invierno"], origen: "dueno" },
+    }],
+    ["a-medias", "lista", false, {
+      tipo: { valor: "abrigo", origen: "dueno" },
+      clase: null, color: null, estampado: null, estilo: null, temporadas: null,
+    }],
+  ]);
+  for (const { fotos } of viejas)
+    for (const url of [fotos.original, fotos.catalogo!])
+      expect(new Uint8Array(await (await pedir(api, url)).arrayBuffer())).toEqual(foto);
 });
 
 test("si falla el Etiquetador, la prenda termina lista igual", async () => {

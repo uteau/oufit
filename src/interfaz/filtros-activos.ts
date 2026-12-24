@@ -1,7 +1,7 @@
 "use client";
 
 import { useSearchParams } from "next/navigation";
-import { CAMPOS, type Campo } from "@/closet/etiquetas";
+import { CAMPOS, esDelTipo, type Campo } from "@/closet/etiquetas";
 import { filtrosDe, type Filtros } from "@/closet/filtros";
 import { abrirEncima, cambiarDireccion, cerrarEncima } from "./direccion";
 
@@ -13,11 +13,14 @@ export interface Filtro {
 // Los filtros viven en la dirección, como la prenda abierta: siguen ahí al recargar o al volver
 // del detalle. No añaden pasos al historial, para que "atrás" no los deshaga uno a uno.
 
-/** Pone el filtro o, si ya estaba, lo quita. */
+/** Pone el filtro o, si ya estaba, lo quita. Con un tipo se van también sus clases. */
 export const alternarFiltro = ({ campo, valor }: Filtro) =>
   cambiarDireccion((parametros) => {
     if (parametros.has(campo, valor)) parametros.delete(campo, valor);
     else parametros.append(campo, valor);
+    const { tipo, clase } = filtrosDe(parametros);
+    for (const una of clase)
+      if (!tipo.some((uno) => esDelTipo(una, uno))) parametros.delete("clase", una);
   });
 
 /** Deja puestos solo estos filtros. */

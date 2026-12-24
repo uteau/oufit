@@ -20,7 +20,7 @@ Las fotos se recortan en tu computadora, gratis y sin claves. Recortar una foto 
 
 ## Etiquetas sugeridas por la IA (opcional)
 
-Gemini puede sugerir el tipo, el color, el estilo y las temporadas de cada prenda. Sin activarlo, o si Gemini falla, las etiquetas se ponen a mano.
+Gemini puede sugerir el tipo, la clase, el color, el estampado, el estilo y las temporadas de cada prenda. Sin activarlo, o si Gemini falla, las etiquetas se ponen a mano.
 
 **Antes de activarlo, ten en cuenta:**
 
@@ -36,7 +36,7 @@ Para activarlo:
 
 La foto de catálogo aparece sin esperar a la IA; las sugerencias llegan después, solas. Mientras tanto, la prenda dice "Buscando sugerencias…" y ya la puedes etiquetar.
 
-Las sugerencias aparecen con borde punteado en el detalle de la prenda. Al tocar una opción, la etiqueta pasa a ser tuya y la IA ya no la cambia. Si no llegan, la terminal donde corre la app dice por qué. Para desactivarlo, deja `LLM_API_KEY` vacía y reinicia.
+Las sugerencias aparecen con borde punteado en el detalle de la prenda. Al tocar una opción, la etiqueta pasa a ser tuya y la IA ya no la cambia. Las clases dependen del tipo: al cambiarlo, la clase que ya no corresponde se quita. Al elegir una clase, su tipo también pasa a ser tuyo. Si las sugerencias no llegan, la terminal donde corre la app dice por qué. Las prendas que ya tenías no se envían solas: completa a mano las etiquetas que les falten. "Volver a procesar" también las pide, pero rehace la foto de catálogo y sustituye las sugerencias anteriores; lo que elegiste tú se conserva. Para desactivarlo, deja `LLM_API_KEY` vacía y reinicia.
 
 ## Abrirla desde el celular
 

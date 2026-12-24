@@ -18,6 +18,10 @@ const MUESTRAS: Record<ValorDe<"color">, string> = {
 
 interface PropsOpciones<C extends Campo> {
   campo: C;
+  /** Si no se ofrecen todos los de la etiqueta. */
+  valores?: readonly ValorDe<C>[];
+  /** Qué decir si no hay ninguno que ofrecer. */
+  siNoHay?: string;
   /** Si no basta con el nombre de la etiqueta. */
   titulo?: string;
   nota?: string;
@@ -31,9 +35,9 @@ interface PropsOpciones<C extends Campo> {
 
 /** Los valores de una etiqueta, para elegir con un toque. */
 export function Opciones<C extends Campo>({
-  campo, titulo = TITULOS[campo], nota, varios, sugeridos, elegidos, alElegir,
+  campo, valores = VALORES[campo], siNoHay, titulo = TITULOS[campo], nota, varios, sugeridos,
+  elegidos, alElegir,
 }: PropsOpciones<C>) {
-  const valores: readonly ValorDe<C>[] = VALORES[campo];
   // Elegir la opción que propuso la IA no la cambia, pero el dueño la da por buena.
   function confirmar(valor: ValorDe<C>) {
     if (sugeridos && !varios && elegidos.includes(valor)) alElegir(valor);
@@ -45,6 +49,7 @@ export function Opciones<C extends Campo>({
         {nota && <span className="nota"> ({nota})</span>}
         {sugeridos && <span className="nota"> · sugerencia de la IA</span>}
       </legend>
+      {valores.length === 0 && <p className="nota">{siNoHay}</p>}
       {valores.map((valor) => (
         <label key={valor} className="opcion">
           <input

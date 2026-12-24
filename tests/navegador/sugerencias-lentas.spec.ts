@@ -1,5 +1,5 @@
 import sharp from "sharp";
-import { expect, test } from "./app";
+import { expect, opcion, test } from "./app";
 
 test.use({ etiquetador: "simulado-lento" });
 
@@ -25,7 +25,7 @@ test("la prenda se ve lista mientras llegan las sugerencias, que aparecen sin re
   await expect(detalle.getByText("Buscando sugerencias…")).toBeVisible();
   await expect(detalle.getByRole("button", { name: /^Antes/ })).toBeVisible();
 
-  await expect(detalle.getByLabel("Abrigo")).toBeChecked();
+  await expect(opcion(detalle, "Tipo", "Abrigo")).toBeChecked();
   await expect(detalle.getByText("Buscando sugerencias…")).toBeHidden();
 });
 
@@ -39,7 +39,7 @@ test("guardar una etiqueta con la red lenta no esconde las sugerencias que llega
   });
   await page.getByRole("link", { name: /^Prenda, subida el/ }).click();
   const detalle = page.getByRole("dialog");
-  await detalle.getByLabel("Vestido").check();
+  await opcion(detalle, "Tipo", "Vestido").check();
   await expect(detalle.getByLabel("Negro")).toBeChecked();
   await expect(detalle.getByText("Buscando sugerencias…")).toBeHidden();
 
@@ -49,6 +49,6 @@ test("guardar una etiqueta con la red lenta no esconde las sugerencias que llega
   // Da tiempo a que la pantalla use la respuesta.
   await page.waitForTimeout(300);
 
-  await expect(detalle.getByLabel("Vestido")).toBeChecked();
+  await expect(opcion(detalle, "Tipo", "Vestido")).toBeChecked();
   await expect(detalle.getByLabel("Negro")).toBeChecked();
 });

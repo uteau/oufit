@@ -2,6 +2,7 @@
 
 import { useState } from "react";
 import type { PrendaJson } from "@/api/contrato";
+import { CLASES } from "@/closet/etiquetas";
 import { BotonDeFoto } from "./boton-de-foto";
 import { Opciones } from "./opciones";
 import { cerrarPrenda, estaAbierta, usePrendaAbierta } from "./prenda-abierta";
@@ -225,7 +226,7 @@ function AccionesDelDetalle({ id, alBorrar }: { id: string } & Pick<PropsDetalle
 }
 
 function Etiquetas({ prenda, alCorregir }: Pick<PropsDetalle, "prenda" | "alCorregir">) {
-  const { tipo, color, estilo, temporadas } = prenda.etiquetas;
+  const { tipo, clase, color, estampado, estilo, temporadas } = prenda.etiquetas;
   const elegidas = temporadas?.valor ?? [];
   return (
     <div className="etiquetas">
@@ -236,11 +237,25 @@ function Etiquetas({ prenda, alCorregir }: Pick<PropsDetalle, "prenda" | "alCorr
         alElegir={(valor) => alCorregir({ tipo: valor })}
       />
       <Opciones
+        campo="clase"
+        valores={tipo ? CLASES[tipo.valor] : []}
+        siNoHay="Elige primero el tipo."
+        sugeridos={clase?.origen === "ia"}
+        elegidos={clase ? [clase.valor] : []}
+        alElegir={(valor) => alCorregir({ clase: valor })}
+      />
+      <Opciones
         campo="color"
         titulo="Color principal"
         sugeridos={color?.origen === "ia"}
         elegidos={color ? [color.valor] : []}
         alElegir={(valor) => alCorregir({ color: valor })}
+      />
+      <Opciones
+        campo="estampado"
+        sugeridos={estampado?.origen === "ia"}
+        elegidos={estampado ? [estampado.valor] : []}
+        alElegir={(valor) => alCorregir({ estampado: valor })}
       />
       <Opciones
         campo="estilo"

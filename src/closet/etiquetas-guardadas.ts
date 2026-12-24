@@ -1,6 +1,6 @@
 import type { DatabaseSync } from "node:sqlite";
 import {
-  admiteVarios, aEtiqueta, CAMPOS, VALORES,
+  admiteVarios, aEtiqueta, CAMPOS, conSuTipo, sobraLaClase, VALORES,
   type Campo, type CambiosDeEtiquetas, type Etiquetas, type Origen,
 } from "./etiquetas";
 
@@ -47,6 +47,7 @@ export function crearTablaDeEtiquetas(db: DatabaseSync): void {
 /**
  * Quien llama comprueba que la prenda sea del dueño. Él cambia solo los campos presentes.
  * La IA sustituye todas sus sugerencias, y lo que el dueño ya fijó no lo toca.
+ * Una clase que no sea del tipo con que queda la prenda se quita, la haya puesto quien la haya puesto.
  */
 export function fijarEtiquetas(
   db: DatabaseSync,
@@ -61,10 +62,12 @@ export function fijarEtiquetas(
   const poner = db.prepare(
     "INSERT INTO etiquetas (prenda_id, campo, valor, origen) VALUES (?, ?, ?, ?)",
   );
+  const leer = db.prepare(`SELECT ${COLUMNA_ETIQUETAS} FROM prendas WHERE id = ?`);
+  const porFijar = origen === "dueno" ? conSuTipo(cambios) : cambios;
   db.exec("BEGIN IMMEDIATE");
   try {
     for (const campo of CAMPOS) {
-      const valor = cambios[campo];
+      const valor = porFijar[campo];
       if (valor === undefined && origen === "dueno") continue;
       if (origen === "ia" && fijadaPorElDueno.get(prendaId, campo)) continue;
       quitar.run(prendaId, campo);
@@ -72,6 +75,9 @@ export function fijarEtiquetas(
       if (valores.size === 0 && origen === "dueno") valores.add(VACIADA);
       for (const uno of valores) poner.run(prendaId, campo, uno, origen);
     }
+    const { etiquetas } = leer.get(prendaId) as { etiquetas: string };
+    // Sin dejar constancia de que se vació: la IA puede volver a sugerirla.
+    if (sobraLaClase(leerEtiquetas(etiquetas))) quitar.run(prendaId, "clase");
     db.exec("COMMIT");
   } catch (causa) {
     db.exec("ROLLBACK");

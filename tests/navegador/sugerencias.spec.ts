@@ -1,5 +1,5 @@
 import sharp from "sharp";
-import { expect, test } from "./app";
+import { expect, opcion, test } from "./app";
 
 test.use({ etiquetador: "simulado" });
 
@@ -47,11 +47,11 @@ test("el detalle distingue lo que sugirió la IA de lo que fijó el dueño", asy
   await page.getByRole("link", { name: /^Abrigo, subida el/ }).click();
   const detalle = page.getByRole("dialog");
   const grupo = (nombre: string) => detalle.getByRole("group", { name: nombre });
-  for (const nombre of ["Tipo", "Color principal", "Estilo", "Temporada"])
+  for (const nombre of ["Tipo", "Clase", "Color principal", "Estampado", "Estilo", "Temporada"])
     await expect(grupo(nombre)).toHaveAccessibleName(/sugerencia de la IA/);
   await expect(detalle.getByLabel("Otoño")).toBeChecked();
 
-  await detalle.getByLabel("Vestido").check();
+  await opcion(detalle, "Tipo", "Vestido").check();
   await detalle.getByLabel("Otoño").uncheck();
   // Tocar la misma opción que propuso la IA la da por buena.
   await detalle.getByLabel("Negro").click();
@@ -64,7 +64,31 @@ test("el detalle distingue lo que sugirió la IA de lo que fijó el dueño", asy
   await detalle.getByRole("button", { name: "Volver a procesar" }).click();
   await expect(detalle.getByText("Preparando la foto de catálogo…")).toBeHidden();
   await page.reload();
-  for (const etiqueta of ["Vestido", "Negro", "Formal", "Invierno"])
+  await expect(opcion(detalle, "Tipo", "Vestido")).toBeChecked();
+  // La IA insiste en "chaqueta", que no es una clase de vestido.
+  await expect(grupo("Clase").getByRole("radio", { checked: true })).toHaveCount(0);
+  for (const etiqueta of ["Negro", "Formal", "Invierno"])
     await expect(detalle.getByLabel(etiqueta)).toBeChecked();
   await expect(detalle.getByLabel("Otoño")).not.toBeChecked();
+});
+
+test("al confirmar el tipo, no se ve una clase que se quitó desde otro dispositivo", async ({ page, app }) => {
+  await page.goto(app.url);
+  await page.getByLabel("Elegir de la galería").setInputFiles({
+    name: "prenda.jpg",
+    mimeType: "image/jpeg",
+    buffer: await sharp({ create: { width: 40, height: 30, channels: 3, background: "#a33" } })
+      .jpeg()
+      .toBuffer(),
+  });
+  await page.getByRole("link", { name: /^Abrigo, subida el/ }).click();
+  const detalle = page.getByRole("dialog");
+  await expect(opcion(detalle, "Clase", "Chaqueta")).toBeChecked();
+  const id = new URL(page.url()).searchParams.get("prenda");
+  await page.request.patch(`${app.url}/api/prendas/${id}/etiquetas`, { data: { tipo: "vestido" } });
+
+  await opcion(detalle, "Tipo", "Abrigo").click();
+
+  await expect(opcion(detalle, "Clase", "Chaqueta")).not.toBeChecked();
+  await expect(opcion(detalle, "Tipo", "Abrigo")).toBeChecked();
 });
