@@ -72,15 +72,9 @@ function Guia() {
   );
 }
 
-const TEXTO_DE_ESTADO = {
-  procesando: "Procesando…",
-  lista: null,
-  error: "No se pudo procesar",
-} as const;
-
 function Prenda({ prenda }: { prenda: PrendaJson }) {
   const dia = new Date(prenda.creadaEn).toLocaleDateString("es", { day: "numeric", month: "long" });
-  const estado = TEXTO_DE_ESTADO[prenda.estado];
+  const estado = prenda.estado === "procesando" ? "Procesando…" : prenda.error;
   return (
     <li className="prenda" data-estado={prenda.estado}>
       <img

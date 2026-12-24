@@ -5,6 +5,8 @@ export interface PrendaJson {
   id: string;
   creadaEn: string;
   estado: Estado;
+  /** Mensaje para mostrar tal cual si el estado es `error`; si no, null. */
+  error: string | null;
   fotos: { original: string; catalogo: string | null };
 }
 

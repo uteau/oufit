@@ -2,6 +2,7 @@
   --tinta: #161616;
   --tinta-suave: #5c5c5c;
   --papel: #ffffff;
+  /* El mismo de FONDO en src/closet/fotografo-local.ts: si difieren, se nota el borde de las fotos. */
   --fondo-foto: #f1f1ef;
   --alerta: #a3180f;
   --margen: 16px;

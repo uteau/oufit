@@ -11,6 +11,7 @@ const aJson = (prenda: Prenda): PrendaJson => ({
   id: prenda.id,
   creadaEn: prenda.creadaEn,
   estado: prenda.estado,
+  error: prenda.error,
   fotos: {
     original: `/api/prendas/${prenda.id}/fotos/original`,
     catalogo: prenda.tieneCatalogo ? `/api/prendas/${prenda.id}/fotos/catalogo` : null,

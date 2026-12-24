@@ -7,9 +7,12 @@ import { crearApi, type Api } from "@/api/api";
 import type { PrendaJson } from "@/api/contrato";
 import { abrirCloset, type Closet, type OpcionesCloset } from "@/closet/closet";
 import { etiquetadorVacio } from "@/closet/etiquetador";
-import { fotografoSinCambios } from "@/closet/fotografo";
+import type { Fotografo } from "@/closet/fotografo";
 
 export type { PrendaJson };
+
+/** Devuelve la misma foto, para las pruebas que no tratan de la foto de catálogo. */
+const fotografoSinCambios: Fotografo = { fotografiar: async (original) => original };
 
 const cierres: Array<() => Promise<void>> = [];
 

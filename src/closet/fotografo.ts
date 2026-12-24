@@ -2,9 +2,9 @@ import type { Foto } from "./foto";
 
 /** Convierte una foto original en una foto de catálogo. */
 export interface Fotografo {
+  /** Lanza `FalloDelFotografo` cuando puede explicarle el problema al dueño. */
   fotografiar(original: Foto): Promise<Foto>;
 }
 
-export const fotografoSinCambios: Fotografo = {
-  fotografiar: async (original) => original,
-};
+/** Su mensaje está en español y se le muestra al dueño tal cual. */
+export class FalloDelFotografo extends Error {}

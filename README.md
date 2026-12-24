@@ -14,6 +14,10 @@ npm start
 
 En la computadora, abre <http://localhost:3000>.
 
+La primera prenda tarda más: oufit descarga el modelo que recorta la ropa (224 MB) y lo guarda en `datos/modelos/`. Después ya no necesita internet.
+
+Todo ocurre en tu computadora, gratis y sin claves. Recortar una foto usa unos 7 GB de memoria durante unos segundos. En WSL2, comprueba que haya esa memoria disponible con `free -h`.
+
 ## Abrirla desde el celular
 
 El celular y la computadora deben estar en el mismo wifi.
@@ -72,7 +76,7 @@ Requiere Windows 11 22H2 o posterior.
 
 ## Tus datos
 
-La base de datos y las fotos se guardan en `datos/`, fuera del control de versiones. Para respaldarlas, cierra la app y copia esa carpeta. Para usar otra ubicación, define la variable `OUFIT_DATOS`.
+La base de datos y las fotos se guardan en `datos/`, fuera del control de versiones. Para respaldarlas, cierra la app y copia esa carpeta. La subcarpeta `modelos/` no hace falta respaldarla: se descarga sola. Para usar otra ubicación, define la variable `OUFIT_DATOS`.
 
 ## Desarrollo
 

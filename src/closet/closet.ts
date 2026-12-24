@@ -5,7 +5,7 @@ import { extname, join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import type { Etiquetador } from "./etiquetador";
 import { reconocerFoto, type Foto, type FormatoDeFoto } from "./foto";
-import type { Fotografo } from "./fotografo";
+import { FalloDelFotografo, type Fotografo } from "./fotografo";
 
 export type Estado = "procesando" | "lista" | "error";
 export type CualFoto = "original" | "catalogo";
@@ -15,6 +15,8 @@ export interface Prenda {
   creadaEn: string;
   estado: Estado;
   tieneCatalogo: boolean;
+  /** Qué falló, en español. Solo existe en el estado `error`. */
+  error: string | null;
 }
 
 export interface OpcionesCloset {
@@ -46,13 +48,24 @@ interface Fila {
   estado: Estado;
   foto_original: string;
   foto_catalogo: string | null;
+  error: string | null;
+  /** Cuántas veces se empezó a procesar. */
+  intentos: number;
 }
+
+const FALLO_SIN_EXPLICAR =
+  "No pudimos preparar la foto de catálogo. Tu foto original está guardada.";
+/** Si la app se cierra tantas veces con la misma foto a medias, esa foto es la causa probable. */
+const INTENTOS_MAXIMOS = 3;
+const DEMASIADOS_INTENTOS =
+  "oufit se cerró varias veces mientras preparaba esta foto. Puede que a la computadora le falte memoria. Tu foto original está guardada.";
 
 const aPrenda = (fila: Fila): Prenda => ({
   id: fila.id,
   creadaEn: fila.creada_en,
   estado: fila.estado,
   tieneCatalogo: fila.foto_catalogo !== null,
+  error: fila.estado === "error" ? (fila.error ?? FALLO_SIN_EXPLICAR) : null,
 });
 
 export function abrirCloset({ carpeta, duenoId, fotografo, etiquetador }: OpcionesCloset): Closet {
@@ -66,10 +79,17 @@ export function abrirCloset({ carpeta, duenoId, fotografo, etiquetador }: Opcion
       creada_en TEXT NOT NULL,
       estado TEXT NOT NULL CHECK (estado IN ('procesando', 'lista', 'error')),
       foto_original TEXT NOT NULL,
-      foto_catalogo TEXT
+      foto_catalogo TEXT,
+      error TEXT,
+      intentos INTEGER NOT NULL DEFAULT 0
     ) STRICT;
     CREATE INDEX IF NOT EXISTS prendas_por_dueno ON prendas (dueno_id, creada_en);
   `);
+  // Los clósets del ticket 01 se crearon sin estas columnas.
+  const columnas = db.prepare("PRAGMA table_info(prendas)").all();
+  for (const [nombre, tipo] of [["error", "TEXT"], ["intentos", "INTEGER NOT NULL DEFAULT 0"]])
+    if (!columnas.some(({ name }) => name === nombre))
+      db.exec(`ALTER TABLE prendas ADD COLUMN ${nombre} ${tipo}`);
   let cerrado = false;
 
   const buscar = (id: string) =>
@@ -92,8 +112,14 @@ export function abrirCloset({ carpeta, duenoId, fotografo, etiquetador }: Opcion
   }
 
   async function procesar(id: string, archivoOriginal: string): Promise<void> {
+    // Se anota antes de empezar: si falta memoria, el sistema cierra la app sin avisar.
+    db.prepare("UPDATE prendas SET intentos = intentos + 1 WHERE id = ? AND dueno_id = ?").run(
+      id,
+      duenoId,
+    );
     let estado: Estado = "lista";
     let catalogo: string | null = null;
+    let error: string | null = null;
     try {
       const original = await leerFoto(archivoOriginal);
       catalogo = await guardarFoto(id, "catalogo", await fotografo.fotografiar(original));
@@ -105,11 +131,12 @@ export function abrirCloset({ carpeta, duenoId, fotografo, etiquetador }: Opcion
     } catch (causa) {
       console.error(`No se pudo procesar la prenda ${id}`, causa);
       estado = "error";
+      if (causa instanceof FalloDelFotografo) error = causa.message;
     }
     if (cerrado) return;
     db.prepare(
-      "UPDATE prendas SET estado = ?, foto_catalogo = ? WHERE id = ? AND dueno_id = ?",
-    ).run(estado, catalogo, id, duenoId);
+      "UPDATE prendas SET estado = ?, foto_catalogo = ?, error = ? WHERE id = ? AND dueno_id = ?",
+    ).run(estado, catalogo, error, id, duenoId);
   }
 
   // Las fotos se procesan de una en una. Lo que quede a medias al cerrar se retoma al abrir.
@@ -120,6 +147,9 @@ export function abrirCloset({ carpeta, duenoId, fotografo, etiquetador }: Opcion
       .catch((causa) => console.error(`No se pudo guardar el estado de la prenda ${id}`, causa));
   }
 
+  db.prepare(
+    "UPDATE prendas SET estado = 'error', error = ? WHERE dueno_id = ? AND estado = 'procesando' AND intentos >= ?",
+  ).run(DEMASIADOS_INTENTOS, duenoId, INTENTOS_MAXIMOS);
   const pendientes = db
     .prepare("SELECT * FROM prendas WHERE dueno_id = ? AND estado = 'procesando' ORDER BY creada_en")
     .all(duenoId) as unknown as Fila[];

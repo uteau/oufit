@@ -15,6 +15,7 @@
   },
   "dependencies": {
     "next": "^16.5.3",
+    "onnxruntime-node": "^1.31.1",
     "react": "^19.3.1",
     "react-dom": "^19.3.1",
     "sharp": "^0.35.6"
@@ -25,5 +26,8 @@
     "@types/react-dom": "^19.3.0",
     "typescript": "^7.1.2",
     "vitest": "^5.1.2"
+  },
+  "allowScripts": {
+    "onnxruntime-node": false
   }
 }

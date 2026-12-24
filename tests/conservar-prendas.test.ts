@@ -1,5 +1,8 @@
+import { join } from "node:path";
+import { DatabaseSync } from "node:sqlite";
 import sharp from "sharp";
 import { expect, test } from "vitest";
+import { FalloDelFotografo } from "@/closet/fotografo";
 import {
   carpetaTemporal, esperarEstado, fotoGirada, fotoJpg, fotoPng, levantarApi, listar, pedir, subir,
 } from "./ayudas";
@@ -28,6 +31,27 @@ test("una prenda que quedó a medias al apagar la app termina de procesarse al v
   expect((await esperarEstado(api, id, "lista")).fotos.catalogo).not.toBeNull();
 });
 
+test("una foto que cierra la app una y otra vez queda en error y deja pasar a las demás", async () => {
+  const carpeta = await carpetaTemporal();
+  const seCuelga = { fotografiar: () => new Promise<never>(() => {}) };
+  const primera = await levantarApi({ carpeta, fotografo: seCuelga });
+  const { id } = await (await subir(primera.api, await fotoJpg())).json();
+  const { id: enEspera } = await (await subir(primera.api, await fotoJpg())).json();
+  await primera.apagar();
+  for (let i = 0; i < 2; i++) {
+    const otra = await levantarApi({ carpeta, fotografo: seCuelga });
+    expect((await listar(otra.api)).map((p) => p.estado)).toEqual(["procesando", "procesando"]);
+    await otra.apagar();
+  }
+
+  const { api } = await levantarApi({ carpeta });
+
+  expect((await esperarEstado(api, id, "error")).error).toBe(
+    "oufit se cerró varias veces mientras preparaba esta foto. Puede que a la computadora le falte memoria. Tu foto original está guardada.",
+  );
+  await esperarEstado(api, enEspera, "lista");
+});
+
 test("si falla el Fotógrafo, la prenda queda en error y conserva su original", async () => {
   const { api } = await levantarApi({
     fotografo: { fotografiar: async () => { throw new Error("sin luz"); } },
@@ -38,7 +62,42 @@ test("si falla el Fotógrafo, la prenda queda en error y conserva su original", 
   const prenda = await esperarEstado(api, id, "error");
 
   expect(prenda.fotos.catalogo).toBeNull();
+  expect(prenda.error).toBe("No pudimos preparar la foto de catálogo. Tu foto original está guardada.");
   expect(new Uint8Array(await (await pedir(api, prenda.fotos.original)).arrayBuffer())).toEqual(foto);
+});
+
+test("si el Fotógrafo explica el fallo, la prenda muestra ese mensaje, también al reiniciar", async () => {
+  const antes = await levantarApi({
+    fotografo: { fotografiar: async () => { throw new FalloDelFotografo("No encontramos la prenda."); } },
+  });
+  const { id } = await (await subir(antes.api, await fotoJpg())).json();
+  expect((await esperarEstado(antes.api, id, "error")).error).toBe("No encontramos la prenda.");
+  await antes.apagar();
+
+  const { api } = await levantarApi({ carpeta: antes.carpeta });
+
+  expect((await listar(api))[0]?.error).toBe("No encontramos la prenda.");
+});
+
+test("un clóset creado antes de guardar mensajes de error se abre con sus prendas", async () => {
+  const carpeta = await carpetaTemporal();
+  const db = new DatabaseSync(join(carpeta, "oufit.db"));
+  db.exec(`
+    CREATE TABLE prendas (
+      id TEXT PRIMARY KEY, dueno_id TEXT NOT NULL, creada_en TEXT NOT NULL,
+      estado TEXT NOT NULL CHECK (estado IN ('procesando', 'lista', 'error')),
+      foto_original TEXT NOT NULL, foto_catalogo TEXT
+    ) STRICT;
+    INSERT INTO prendas VALUES
+      ('vieja', 'dueno-de-prueba', '2026-12-23T10:00:00.000Z', 'error', 'vieja/original.jpeg', NULL);
+  `);
+  db.close();
+
+  const { api } = await levantarApi({ carpeta });
+
+  const [vieja] = await listar(api);
+  expect(vieja?.id).toBe("vieja");
+  expect(vieja?.error).toBe("No pudimos preparar la foto de catálogo. Tu foto original está guardada.");
 });
 
 test("si falla el Etiquetador, la prenda termina lista igual", async () => {
