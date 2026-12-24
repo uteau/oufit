@@ -30,7 +30,7 @@ export function nombreDe({ etiquetas }: PrendaJson): string {
 export const diaDeSubida = (prenda: PrendaJson) =>
   new Date(prenda.creadaEn).toLocaleDateString("es", { day: "numeric", month: "long" });
 
-/** Color y temporadas, como pie de foto: "Negro · otoño, invierno". */
+/** Color y temporadas, como pie de foto: "Negro · otoño, invierno". Vacío si no tiene ninguno. */
 export const pieDe = ({ etiquetas: { color, temporadas } }: PrendaJson) =>
   conMayuscula([color?.valor, temporadas?.valor.join(", ")].filter(Boolean).join(" · "));
 

@@ -207,6 +207,7 @@ function Prenda({ prenda }: { prenda: PrendaJson }) {
   const parametros = useSearchParams();
   const estado = prenda.estado === "procesando" ? "Procesando…" : prenda.error;
   const incompleta = estaIncompleta(prenda);
+  const pie = pieDe(prenda);
 
   function abrir(evento: MouseEvent) {
     // Deja que el navegador abra otra pestaña si así se lo piden.
@@ -232,7 +233,7 @@ function Prenda({ prenda }: { prenda: PrendaJson }) {
             {nombreDe(prenda)}
           </span>
           {estado && <span className="estado">{estado}</span>}
-          {!incompleta && !estado && <span>{pieDe(prenda)}</span>}
+          {pie && !estado && <span>{pie}</span>}
           {incompleta && prenda.estado !== "procesando" && (
             <span className={prenda.etiquetando ? undefined : "incompleta"}>
               {prenda.etiquetando ? BUSCANDO_SUGERENCIAS : "Faltan etiquetas"}

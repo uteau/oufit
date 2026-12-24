@@ -45,7 +45,8 @@ export function crearTablaDeEtiquetas(db: DatabaseSync): void {
 }
 
 /**
- * Quien llama comprueba que la prenda sea del dueño. Él cambia solo los campos presentes.
+ * Quien llama comprueba que la prenda sea del dueño. Él cambia solo los campos presentes,
+ * y al fijar una clase fija también su tipo.
  * La IA sustituye todas sus sugerencias, y lo que el dueño ya fijó no lo toca.
  * Una clase que no sea del tipo con que queda la prenda se quita, la haya puesto quien la haya puesto.
  */

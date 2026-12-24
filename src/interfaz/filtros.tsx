@@ -58,8 +58,8 @@ interface PropsHoja {
 }
 
 /** Las clases son muchas: solo se ofrecen las de los tipos elegidos. */
-const seOfrecen = (campo: Campo, { tipo }: Filtros) =>
-  campo === "clase" ? tipo.flatMap((uno) => [...CLASES[uno]]) : VALORES[campo];
+const valoresOfrecidos = (campo: Campo, { tipo }: Filtros) =>
+  campo === "clase" ? tipo.flatMap((elegido) => [...CLASES[elegido]]) : VALORES[campo];
 
 /** Sube desde abajo, al alcance del pulgar. Cada toque filtra al instante. */
 export function HojaDeFiltros({ filtros, hayActivos, coincidencias }: PropsHoja) {
@@ -87,11 +87,11 @@ export function HojaDeFiltros({ filtros, hayActivos, coincidencias }: PropsHoja)
     >
       <div className="contenido-hoja etiquetas">
         <h2 id="titulo-hoja">Filtrar</h2>
-        {CAMPOS.filter((campo) => seOfrecen(campo, filtros).length > 0).map((campo) => (
+        {CAMPOS.filter((campo) => valoresOfrecidos(campo, filtros).length > 0).map((campo) => (
           <Opciones
             key={campo}
             campo={campo}
-            valores={seOfrecen(campo, filtros)}
+            valores={valoresOfrecidos(campo, filtros)}
             varios
             elegidos={filtros[campo]}
             alElegir={(valor) => alternarFiltro({ campo, valor })}

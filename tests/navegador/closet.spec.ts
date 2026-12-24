@@ -172,6 +172,33 @@ test("abrir una prenda, etiquetarla y borrarla", async ({ page, app }) => {
   expect(new URL(page.url()).search).toBe("");
 });
 
+test("una prenda de la v1 conserva su pie y dice que faltan etiquetas hasta tener clase y estampado", async ({
+  page,
+  app,
+}) => {
+  await page.goto(app.url);
+  await elegir(page, await foto(40, 30).toBuffer());
+  const prenda = page.getByRole("listitem").filter({ has: page.getByRole("link") });
+  await expect(prenda).toContainText("Faltan etiquetas");
+  const { prendas } = await (await page.request.get(`${app.url}/api/prendas`)).json();
+  const etiquetar = async (data: object) => {
+    const ruta = `${app.url}/api/prendas/${prendas[0].id}/etiquetas`;
+    expect((await page.request.patch(ruta, { data })).status()).toBe(200);
+    await page.reload();
+  };
+
+  await etiquetar({ tipo: "abrigo", color: "negro", estilo: "formal", temporadas: ["otoño"] });
+  await expect(prenda).toContainText("Negro · otoño");
+  await expect(prenda).toContainText("Faltan etiquetas");
+
+  await etiquetar({ clase: "blazer" });
+  await expect(prenda).toContainText("Faltan etiquetas");
+
+  await etiquetar({ estampado: "liso" });
+  await expect(prenda).toContainText("Negro · otoño");
+  await expect(prenda).not.toContainText("Faltan etiquetas");
+});
+
 test("si no se puede guardar una etiqueta, lo dice y muestra la que sigue guardada", async ({
   page,
   app,

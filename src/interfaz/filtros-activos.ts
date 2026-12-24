@@ -19,8 +19,9 @@ export const alternarFiltro = ({ campo, valor }: Filtro) =>
     if (parametros.has(campo, valor)) parametros.delete(campo, valor);
     else parametros.append(campo, valor);
     const { tipo, clase } = filtrosDe(parametros);
-    for (const una of clase)
-      if (!tipo.some((uno) => esDelTipo(una, uno))) parametros.delete("clase", una);
+    for (const claseElegida of clase)
+      if (!tipo.some((tipoElegido) => esDelTipo(claseElegida, tipoElegido)))
+        parametros.delete("clase", claseElegida);
   });
 
 /** Deja puestos solo estos filtros. */
