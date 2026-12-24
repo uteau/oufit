@@ -1,4 +1,4 @@
-import type { PrendaJson } from "@/api/contrato";
+import type { OufitJson, PrendaJson } from "@/api/contrato";
 import { CAMPOS, CLASES, type Campo } from "@/closet/etiquetas";
 
 /** Cómo se llama cada etiqueta en la pantalla. */
@@ -27,8 +27,14 @@ export function nombreDe({ etiquetas }: PrendaJson): string {
   return tipo === "superior" || tipo === "inferior" ? `Prenda ${tipo}` : conMayuscula(tipo);
 }
 
-export const diaDeSubida = (prenda: PrendaJson) =>
-  new Date(prenda.creadaEn).toLocaleDateString("es", { day: "numeric", month: "long" });
+export const diaDe = (fecha: string) =>
+  new Date(fecha).toLocaleDateString("es", { day: "numeric", month: "long" });
+
+export const diaDeSubida = (prenda: PrendaJson) => diaDe(prenda.creadaEn);
+
+/** "3 de 4 piezas": cuántas tienen prenda y cuántas se vieron en la inspo. */
+export const cuantasPiezas = ({ piezas }: OufitJson) =>
+  `${piezas.filter(({ prenda }) => prenda).length} de ${piezas.length} ${piezas.length === 1 ? "pieza" : "piezas"}`;
 
 /** Color y temporadas, como pie de foto: "Negro · otoño, invierno". Vacío si no tiene ninguno. */
 export const pieDe = ({ etiquetas: { color, temporadas } }: PrendaJson) =>

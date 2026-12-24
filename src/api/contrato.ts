@@ -39,7 +39,10 @@ export interface OufitJson {
   estado: EstadoDeOufit;
   /** Mensaje para mostrar tal cual si el estado es `error`; si no, null. */
   error: string | null;
+  guardado: boolean;
   inspo: string;
+  /** La misma inspo, ligera: para la lista de guardados. */
+  miniatura: string;
   /** Vacías hasta que esté `listo`. En el orden en que se muestran. */
   piezas: PiezaJson[];
   /** Cuántas prendas no participaron, y por qué. */
@@ -51,6 +54,8 @@ export interface OufitsJson {
   sePuedeRecrear: boolean;
   /** El último oufit recreado que aún no se guarda. */
   sinGuardar: OufitJson | null;
+  /** Del más nuevo al más antiguo. */
+  guardados: OufitJson[];
 }
 
 /** Identificadores de prendas: las que se pueden completar o las que se pide completar. */

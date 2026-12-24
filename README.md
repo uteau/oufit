@@ -55,13 +55,13 @@ Son como máximo dos peticiones, con la misma key, el mismo modelo y las mismas 
 
 Solo participan las prendas con foto de catálogo y tipo; el oufit dice cuántas quedaron fuera. Cuantas más etiquetas tengan, mejor sale: sin la clase, por ejemplo, un short puede ocupar el lugar de un pantalón.
 
-El oufit es temporal: se borra, con su inspo, al recrear otra o al volver a abrir la app.
+El oufit es temporal hasta que pulsas "Guardar": si no, se borra con su inspo al descartarlo, al recrear otra o al volver a abrir la app. Los guardados quedan en la sección "Oufits", también sin key. Borrar uno borra su inspo y no toca tus prendas; si cambias la foto de una prenda, sus oufits muestran la nueva.
 
 ## Abrirla desde el celular
 
 El celular y la computadora deben estar en el mismo wifi.
 
-oufit no tiene contraseña: mientras esté encendida, cualquiera en tu wifi puede ver, subir, cambiar y borrar prendas, ver tu inspo y recrear otras. Úsala solo en una red de confianza.
+oufit no tiene contraseña: mientras esté encendida, cualquiera en tu wifi puede ver, subir, cambiar y borrar prendas, ver tus inspos, recrear otras y borrar tus oufits. Úsala solo en una red de confianza.
 
 ### Si usas Windows con WSL2: ajuste de red, una sola vez
 

@@ -1,4 +1,4 @@
-import { mkdtemp, rm } from "node:fs/promises";
+import { mkdtemp, readdir, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import sharp from "sharp";
@@ -6,7 +6,7 @@ import { afterEach } from "vitest";
 import { crearApi, type Api } from "@/api/api";
 import type { ErrorJson, OufitJson, OufitsJson, PrendaJson } from "@/api/contrato";
 import { abrirCloset, type Closet, type OpcionesCloset } from "@/closet/closet";
-import { estilistaVacio } from "@/closet/estilista";
+import { estilistaVacio, type Estilista } from "@/closet/estilista";
 import { etiquetadorVacio } from "@/closet/etiquetador";
 import type { CambiosDeEtiquetas } from "@/closet/etiquetas";
 import type { Fotografo } from "@/closet/fotografo";
@@ -151,6 +151,44 @@ export async function esperarOufit(api: Api, id: string): Promise<OufitJson> {
 export async function recrear(api: Api): Promise<OufitJson> {
   const { id } = (await (await subirInspo(api, await fotoJpg())).json()) as OufitJson;
   return esperarOufit(api, id);
+}
+
+export type AComparar = Parameters<Estilista["comparar"]>[0];
+
+/** Ve esas piezas en cualquier inspo y, para cada una, elige según `elegir`: la primera ofrecida. */
+export function estilistaQueVe(
+  piezas: Awaited<ReturnType<Estilista["describir"]>>,
+  elegir: (comparacion: AComparar) => ReturnType<Estilista["comparar"]> = async ({ piezas: vistas }) =>
+    vistas.map(({ candidatas }, pieza) => ({ pieza, prenda: candidatas[0]! })),
+) {
+  const comparaciones: AComparar[] = [];
+  const estilista: Estilista = {
+    disponible: true,
+    describir: async () => piezas,
+    comparar: async (comparacion) => (comparaciones.push(comparacion), elegir(comparacion)),
+  };
+  return { estilista, comparaciones };
+}
+
+/** Los archivos de inspos que hay en la computadora. */
+export const inspos = (carpeta: string) => readdir(join(carpeta, "inspos"));
+
+export const guardar = (api: Api, id: string) =>
+  pedir(api, `/api/oufits/${id}/guardado`, { method: "PUT" });
+
+export const borrarOufit = (api: Api, id: string) =>
+  pedir(api, `/api/oufits/${id}`, { method: "DELETE" });
+
+/** Solo lo borra si sigue sin guardar. */
+export const descartar = (api: Api, id: string) =>
+  pedir(api, `/api/oufits/${id}?solo=sin-guardar`, { method: "DELETE" });
+
+/** Recrea una inspo y guarda el oufit que sale. */
+export async function recrearYGuardar(api: Api): Promise<OufitJson> {
+  const { id } = await recrear(api);
+  const respuesta = await guardar(api, id);
+  if (respuesta.status !== 200) throw new Error("No se pudo guardar el oufit");
+  return (await respuesta.json()) as OufitJson;
 }
 
 const lienzo = (ancho: number, alto: number) =>

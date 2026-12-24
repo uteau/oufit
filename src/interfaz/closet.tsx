@@ -13,11 +13,12 @@ import {
 } from "./filtros-activos";
 import { SeccionOufits } from "./oufits";
 import { abrirPrenda, direccionDe } from "./prenda-abierta";
-import { Secciones, useEnOufits } from "./secciones";
+import { salirDeOufits, Secciones, useEnOufits } from "./secciones";
 import {
   BUSCANDO_SUGERENCIAS, cuantasPrendas, diaDeSubida, estaIncompleta, nombreDe, pieDe,
 } from "./textos";
 import { useCloset } from "./use-closet";
+import { useDescarte } from "./use-descarte";
 import { hayDialogoAbierto } from "./use-dialogo";
 import { useOufits } from "./use-oufits";
 
@@ -44,6 +45,7 @@ function ClosetAbierto() {
   const enOufits = useEnOufits();
   // Aquí y no en su sección: si una subida falla después de salir de ella, el aviso espera ahí.
   const oufits = useOufits(enOufits);
+  const descarte = useDescarte(oufits, enOufits);
   const { prendas, subiendo, error, subir, reintentar } = closet;
   const { filtros, activos } = useFiltros();
   const hojaAbierta = useHojaDeFiltros();
@@ -75,15 +77,15 @@ function ClosetAbierto() {
   if (enOufits)
     return (
       <>
-        <Cabecera conSecciones />
-        <SeccionOufits oufits={oufits} />
+        <Cabecera alSalirDeOufits={descarte.salir} />
+        <SeccionOufits oufits={oufits} descarte={descarte} />
       </>
     );
 
   if (!prendas && error)
     return (
       <>
-        <Cabecera conSecciones />
+        <Cabecera alSalirDeOufits={salirDeOufits} />
         <main>
           <section className="mensaje">
             <h2>No pudimos abrir tu clóset</h2>
@@ -98,7 +100,7 @@ function ClosetAbierto() {
 
   return (
     <>
-      <Cabecera conSecciones />
+      <Cabecera alSalirDeOufits={salirDeOufits} />
 
       <main>
         {!prendas && <Abriendo />}
@@ -186,11 +188,11 @@ function ClosetAbierto() {
 }
 
 /** Las secciones dependen de la dirección: mientras se compila la página no se pueden mostrar. */
-function Cabecera({ conSecciones }: { conSecciones?: boolean }) {
+function Cabecera({ alSalirDeOufits }: { alSalirDeOufits?: () => void }) {
   return (
     <header className="cabecera">
       <h1>oufit</h1>
-      {conSecciones && <Secciones />}
+      {alSalirDeOufits && <Secciones alSalirDeOufits={alSalirDeOufits} />}
     </header>
   );
 }

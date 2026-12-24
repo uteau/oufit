@@ -2,7 +2,7 @@ import { PrendaOcupada, type Closet, type CualFoto, type Prenda } from "@/closet
 import { EtiquetaNoAdmitida, leerCambios } from "@/closet/etiquetas";
 import { leerFiltros } from "@/closet/filtros";
 import { FotoNoAdmitida, reducir, TIPOS_DE_FOTO, type Foto } from "@/closet/foto";
-import { SinEstilista, type Oufit } from "@/closet/oufits";
+import { OufitGuardado, OufitSinTerminar, SinEstilista, type Oufit } from "@/closet/oufits";
 import { diferenciaCon, loQueFalta } from "@/closet/redaccion";
 import {
   MENSAJE_FORMATO, MENSAJE_PESO, PESO_MAXIMO,
@@ -20,6 +20,13 @@ const SIN_KEY = "Recrear una inspo necesita una key de Gemini. El README explica
 export type Api = (peticion: Request) => Promise<Response>;
 
 const OCUPADA = "Esta prenda ya se está procesando. Espera a que termine.";
+
+const SIN_TERMINAR = "Este oufit aún no está listo para guardarlo.";
+const YA_GUARDADO = "Ese oufit ya está guardado. Bórralo desde tus oufits.";
+
+/** `?solo=sin-guardar` al borrar un oufit: no lo borra si ya se guardó. */
+const SOLO = "solo";
+const SIN_GUARDAR = "sin-guardar";
 
 /** Parámetro que pide la foto reducida. */
 const MINIATURA = "miniatura";
@@ -48,9 +55,12 @@ function aJson(prenda: Prenda): PrendaJson {
   };
 }
 
-const oufitAJson = ({ id, creadoEn, estado, error, piezas, fuera }: Oufit): OufitJson => ({
-  id, creadoEn, estado, error, fuera,
-  inspo: `/api/oufits/${id}/inspo`,
+const direccionDeInspo = (id: string) => `/api/oufits/${id}/inspo`;
+
+const oufitAJson = ({ id, creadoEn, estado, error, guardado, piezas, fuera }: Oufit): OufitJson => ({
+  id, creadoEn, estado, error, guardado, fuera,
+  inspo: direccionDeInspo(id),
+  miniatura: enMiniatura(direccionDeInspo(id)),
   piezas: piezas.map(({ vista, prenda, hueco }) => ({
     vista,
     prenda: prenda && aJson(prenda),
@@ -172,12 +182,24 @@ export function crearApi(closet: Closet): Api {
     return Response.json({
       sePuedeRecrear: closet.oufits.sePuedeRecrear,
       sinGuardar: sinGuardar && oufitAJson(sinGuardar),
+      guardados: closet.oufits.guardados().map(oufitAJson),
     } satisfies OufitsJson);
   }
 
   function consultarOufit(id: string) {
     const oufit = closet.oufits.consultar(id);
     return oufit ? Response.json(oufitAJson(oufit)) : error(404, OUFIT_NO_ESTA);
+  }
+
+  async function guardarOufit(id: string) {
+    const oufit = await closet.oufits.guardar(id);
+    return oufit ? Response.json(oufitAJson(oufit)) : error(404, OUFIT_NO_ESTA);
+  }
+
+  async function borrarOufit(id: string, soloSinGuardar: boolean) {
+    const { oufits } = closet;
+    const existia = await (soloSinGuardar ? oufits.descartar(id) : oufits.borrar(id));
+    return existia ? new Response(null, { status: 204 }) : error(404, OUFIT_NO_ESTA);
   }
 
   async function servirFoto(guardada: Foto | null, enPequeno: boolean) {
@@ -217,8 +239,11 @@ export function crearApi(closet: Closet): Api {
           oufitAJson(await closet.oufits.recrear(bytes)),
         );
       if (id && !parte && metodo === "GET") return consultarOufit(id);
+      if (id && !parte && metodo === "DELETE")
+        return borrarOufit(id, searchParams.get(SOLO) === SIN_GUARDAR);
       if (id && parte === "inspo" && metodo === "GET")
-        return servirFoto(await closet.oufits.inspo(id), false);
+        return servirFoto(await closet.oufits.inspo(id), searchParams.has(MINIATURA));
+      if (id && parte === "guardado" && metodo === "PUT") return guardarOufit(id);
     }
     if (api === "api" && recurso === "etiquetas" && id === "por-completar" && !parte) {
       if (metodo === "GET")
@@ -233,6 +258,8 @@ export function crearApi(closet: Closet): Api {
       return await atender(peticion);
     } catch (causa) {
       if (causa instanceof PrendaOcupada) return error(409, OCUPADA);
+      if (causa instanceof OufitSinTerminar) return error(409, SIN_TERMINAR);
+      if (causa instanceof OufitGuardado) return error(409, YA_GUARDADO);
       if (causa instanceof SinEstilista) return error(503, SIN_KEY);
       console.error("Fallo inesperado en la API", causa);
       return error(500, "Algo falló en oufit. Inténtalo de nuevo.");

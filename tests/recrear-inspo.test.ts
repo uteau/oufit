@@ -1,29 +1,11 @@
-import { readdir } from "node:fs/promises";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { expect, test, vi } from "vitest";
 import { FalloDelEstilista, type Estilista } from "@/closet/estilista";
 import type { CambiosDeEtiquetas } from "@/closet/etiquetas";
 import { FalloDelFotografo } from "@/closet/fotografo";
-import { borrar, carpetaTemporal, corregir, esperarOufit, esperarSugerencias, fotoGif, fotoJpg, levantarApi, listar, pedir,
-  prendaCon, recrear, reemplazar, subir, subirInspo, verOufit, verOufits } from "./ayudas";
-
-type AComparar = Parameters<Estilista["comparar"]>[0];
-
-/** Ve esas piezas en cualquier inspo y, para cada una, elige según `elegir`: la primera ofrecida. */
-function estilistaQueVe(
-  piezas: Awaited<ReturnType<Estilista["describir"]>>,
-  elegir: (comparacion: AComparar) => ReturnType<Estilista["comparar"]> = async ({ piezas: vistas }) =>
-    vistas.map(({ candidatas }, pieza) => ({ pieza, prenda: candidatas[0]! })),
-) {
-  const comparaciones: AComparar[] = [];
-  const estilista: Estilista = {
-    disponible: true,
-    describir: async () => piezas,
-    comparar: async (comparacion) => (comparaciones.push(comparacion), elegir(comparacion)),
-  };
-  return { estilista, comparaciones };
-}
+import { borrar, carpetaTemporal, corregir, esperarOufit, esperarSugerencias, estilistaQueVe, fotoGif, fotoJpg, inspos,
+  levantarApi, listar, pedir, prendaCon, recrear, reemplazar, subir, subirInspo, verOufit, verOufits, type AComparar } from "./ayudas";
 
 const BLAZER = { tipo: "abrigo", clase: "blazer", color: "negro", estampado: "liso" };
 
@@ -270,7 +252,7 @@ test("una inspo no admitida recibe los mismos mensajes que una prenda y no borra
 
 test("sin key no se puede recrear y se explica, y las prendas siguen igual", async () => {
   const { api } = await levantarApi();
-  expect(await verOufits(api)).toEqual({ sePuedeRecrear: false, sinGuardar: null });
+  expect(await verOufits(api)).toEqual({ sePuedeRecrear: false, sinGuardar: null, guardados: [] });
   const respuesta = await subirInspo(api, await fotoJpg());
   expect(respuesta.status).toBe(503);
   expect((await respuesta.json()).error).toContain("necesita una key de Gemini");
@@ -324,8 +306,6 @@ test("borrar una prenda de un oufit terminado deja un hueco que lo dice", async 
     { vista: BLAZER, prenda: null, hueco: { motivo: "borrada" } },
   ]);
 });
-
-const inspos = (carpeta: string) => readdir(join(carpeta, "inspos"));
 
 test("empezar otra recreación borra el oufit sin guardar y su inspo, aunque no hubiera terminado", async () => {
   const { estilista, inicio, seguir } = comparacionEnPausa();

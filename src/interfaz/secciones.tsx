@@ -10,7 +10,16 @@ const OUFITS = "oufits";
 /** Si se está en la sección "Oufits". Si no, en el clóset, que queda justo detrás en el historial. */
 export const useEnOufits = () => useSearchParams().get(SECCION) === OUFITS;
 
-export function Secciones() {
+/** Lo mismo en este instante, para comprobarlo fuera de un componente. */
+export const estaEnOufits = () =>
+  new URLSearchParams(window.location.search).get(SECCION) === OUFITS;
+
+export const irAOufits = () => abrirEncima(SECCION, OUFITS);
+
+export const salirDeOufits = () => cerrarEncima(SECCION);
+
+/** `alSalirDeOufits` decide si se va al clóset: puede haber algo sin guardar. */
+export function Secciones({ alSalirDeOufits }: { alSalirDeOufits: () => void }) {
   const parametros = useSearchParams();
   const enOufits = useEnOufits();
   const delCloset = new URLSearchParams(parametros);
@@ -21,8 +30,8 @@ export function Secciones() {
     if (evento.ctrlKey || evento.metaKey || evento.shiftKey) return;
     evento.preventDefault();
     if (aOufits === enOufits) return;
-    if (aOufits) abrirEncima(SECCION, OUFITS);
-    else cerrarEncima(SECCION);
+    if (aOufits) irAOufits();
+    else alSalirDeOufits();
   }
 
   return (

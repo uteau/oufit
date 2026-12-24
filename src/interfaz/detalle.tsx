@@ -3,6 +3,7 @@
 import { useState } from "react";
 import type { PrendaJson } from "@/api/contrato";
 import { CLASES } from "@/closet/etiquetas";
+import { AccionesDelDetalle } from "./acciones-del-detalle";
 import { BotonDeFoto } from "./boton-de-foto";
 import { Opciones } from "./opciones";
 import { cerrarPrenda, estaAbierta, usePrendaAbierta } from "./prenda-abierta";
@@ -74,7 +75,17 @@ function Detalle({
         <p role="alert" className="error">
           {error}
         </p>
-        <AccionesDelDetalle id={prenda.id} alBorrar={alBorrar} />
+        <AccionesDelDetalle
+          pregunta="¿Borrar esta prenda y todas sus fotos? No se puede deshacer."
+          volver="Volver al clóset"
+          alVolver={cerrarPrenda}
+          alBorrar={async () => {
+            const borrada = await alBorrar();
+            // Mientras se borraba, el dueño pudo volver al clóset o abrir otra prenda.
+            if (borrada && estaAbierta(prenda.id)) cerrarPrenda();
+            return borrada;
+          }}
+        />
       </footer>
     </dialog>
   );
@@ -165,63 +176,6 @@ function CambiarFoto({ conError, ocupada, alReprocesar, alReemplazar }: PropsCam
         <BotonDeFoto texto="Elegir otra foto" inactivo={ocupada} alElegir={alReemplazar} />
       </div>
     </details>
-  );
-}
-
-function AccionesDelDetalle({ id, alBorrar }: { id: string } & Pick<PropsDetalle, "alBorrar">) {
-  const [paso, setPaso] = useState<"nada" | "confirmar" | "borrando" | "sin borrar">("nada");
-
-  if (paso === "nada" || paso === "sin borrar")
-    return (
-      <div className="acciones">
-        <button
-          type="button"
-          className="boton"
-          // Vuelve a estar donde estaba el botón que se tocó para no borrar.
-          autoFocus={paso === "sin borrar"}
-          onClick={() => setPaso("confirmar")}
-        >
-          Borrar
-        </button>
-        <button type="button" className="boton principal" onClick={cerrarPrenda}>
-          Volver al clóset
-        </button>
-      </div>
-    );
-
-  async function borrar() {
-    setPaso("borrando");
-    if (!(await alBorrar())) return setPaso("sin borrar");
-    // Mientras se borraba, el dueño pudo volver al clóset o abrir otra prenda.
-    if (estaAbierta(id)) cerrarPrenda();
-  }
-
-  return (
-    <div role="group" aria-labelledby="pregunta-borrar">
-      <p id="pregunta-borrar" className="pregunta">
-        ¿Borrar esta prenda y todas sus fotos? No se puede deshacer.
-      </p>
-      <div className="acciones">
-        {/* Tiene el foco y ocupa el lugar de "Borrar": un doble toque o Enter no borra nada. */}
-        <button
-          type="button"
-          className="boton"
-          autoFocus
-          disabled={paso === "borrando"}
-          onClick={() => setPaso("sin borrar")}
-        >
-          Cancelar
-        </button>
-        <button
-          type="button"
-          className="boton peligro"
-          disabled={paso === "borrando"}
-          onClick={borrar}
-        >
-          Sí, borrar
-        </button>
-      </div>
-    </div>
   );
 }
 

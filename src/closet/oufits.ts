@@ -25,6 +25,8 @@ export interface Oufit {
   estado: EstadoDeOufit;
   /** Qué falló, en español. Solo existe en el estado `error`. */
   error: string | null;
+  /** Los que no, son temporales. */
+  guardado: boolean;
   /** Vacías hasta que esté `listo`. Las principales primero y los accesorios al final. */
   piezas: Pieza[];
   /** Cuántas prendas no participaron al recrearlo. Cada una cuenta por una sola razón. */
@@ -33,6 +35,12 @@ export interface Oufit {
 
 /** Falta el Estilista: no hay key. */
 export class SinEstilista extends Error {}
+
+/** Aún se recrea o falló: no hay un oufit que guardar. */
+export class OufitSinTerminar extends Error {}
+
+/** Descartar es solo para los que no se guardaron. */
+export class OufitGuardado extends Error {}
 
 export interface Oufits {
   /** Si hay un Estilista para recrear. */
@@ -46,6 +54,17 @@ export interface Oufits {
   consultar(id: string): Oufit | null;
   /** El último que se recreó, si aún no se guarda. Desaparece al volver a abrir el clóset. */
   sinGuardar(): Oufit | null;
+  /** Del más nuevo al más antiguo. */
+  guardados(): Oufit[];
+  /**
+   * Lo conserva hasta que el dueño lo borre. Devuelve null si no existe.
+   * Lanza `OufitSinTerminar` si no está `listo`.
+   */
+  guardar(id: string): Promise<Oufit | null>;
+  /** Lo elimina con su inspo, aunque se esté recreando. No toca las prendas. Dice si existía. */
+  borrar(id: string): Promise<boolean>;
+  /** Como `borrar`, pero lanza `OufitGuardado` si ya se guardó, quizá desde otro dispositivo. */
+  descartar(id: string): Promise<boolean>;
   inspo(id: string): Promise<Foto | null>;
 }
 
@@ -69,6 +88,7 @@ interface Fila {
   estado: EstadoDeOufit;
   error: string | null;
   inspo: string;
+  guardado: 0 | 1;
   sin_foto: number;
   sin_tipo: number;
 }
@@ -132,14 +152,15 @@ export function crearOufits({
     db.prepare("SELECT * FROM oufits WHERE id = ? AND dueno_id = ?").get(id, duenoId) as
       | Fila
       | undefined;
-  const filasSinGuardar = () =>
+  const listar = (guardado: 0 | 1) =>
     db
-      .prepare("SELECT * FROM oufits WHERE dueno_id = ? AND guardado = 0 ORDER BY creado_en DESC")
-      .all(duenoId) as unknown as Fila[];
+      .prepare("SELECT * FROM oufits WHERE dueno_id = ? AND guardado = ? ORDER BY creado_en DESC, rowid DESC")
+      .all(duenoId, guardado) as unknown as Fila[];
+  const filasSinGuardar = () => listar(0);
   const borrarFila = (id: string) =>
     db.prepare("DELETE FROM oufits WHERE id = ? AND dueno_id = ?").run(id, duenoId);
 
-  // Primero el archivo, aquí y al sustituirlo: si algo falla, el oufit sigue ahí y se vuelve a
+  // Primero el archivo, aquí y en `eliminar`: si algo falla, el oufit sigue ahí y se vuelve a
   // intentar. Nunca queda una inspo que nadie recuerde.
   for (const { id, inspo } of filasSinGuardar())
     try {
@@ -183,6 +204,7 @@ export function crearOufits({
     creadoEn: fila.creado_en,
     estado: fila.estado,
     error: fila.error,
+    guardado: fila.guardado === 1,
     piezas: fila.estado === "listo" ? leerPiezas(fila.id) : [],
     fuera: { sinFoto: fila.sin_foto, sinTipo: fila.sin_tipo },
   });
@@ -289,14 +311,28 @@ export function crearOufits({
     }
   }
 
-  // Las inspos se guardan de una en una: así ninguna sustituye a otra a medio escribir.
-  let guardando: Promise<unknown> = Promise.resolve();
+  // De uno en uno: así ninguna inspo sustituye a otra a medio escribir, ni se borra por el camino
+  // el oufit que se está guardando.
+  let cola: Promise<unknown> = Promise.resolve();
+  function enCola<T>(cambiar: () => T | Promise<T>): Promise<T> {
+    const cambio = cola.then(cambiar);
+    cola = cambio.catch(() => {});
+    return cambio;
+  }
+
+  async function eliminar({ id, inspo }: Fila): Promise<void> {
+    await rm(join(carpetaInspos, inspo), { force: true });
+    borrarFila(id);
+  }
+
+  async function borrar(id: string): Promise<boolean> {
+    const fila = buscar(id);
+    if (fila) await eliminar(fila);
+    return fila !== undefined;
+  }
 
   async function crear({ bytes, formato }: Foto): Promise<Oufit> {
-    for (const { id, inspo } of filasSinGuardar()) {
-      await rm(join(carpetaInspos, inspo), { force: true });
-      borrarFila(id);
-    }
+    for (const fila of filasSinGuardar()) await eliminar(fila);
     const id = randomUUID();
     const inspo = `${id}.${formato}`;
     // La fila va antes que el archivo: si la app se cierra aquí, al abrirla se borran los dos.
@@ -321,9 +357,7 @@ export function crearOufits({
     async recrear(bytes) {
       if (!estilista.disponible) throw new SinEstilista();
       const inspo = await reconocerFoto(bytes);
-      const creado = guardando.then(() => crear(inspo));
-      guardando = creado.catch(() => {});
-      return creado;
+      return enCola(() => crear(inspo));
     },
 
     consultar(id) {
@@ -335,6 +369,25 @@ export function crearOufits({
       const [fila] = filasSinGuardar();
       return fila ? aOufit(fila) : null;
     },
+
+    guardados: () => listar(1).map(aOufit),
+
+    guardar: (id) =>
+      enCola(() => {
+        const fila = buscar(id);
+        if (!fila) return null;
+        if (fila.estado !== "listo") throw new OufitSinTerminar();
+        db.prepare("UPDATE oufits SET guardado = 1 WHERE id = ?").run(id);
+        return aOufit({ ...fila, guardado: 1 });
+      }),
+
+    borrar: (id) => enCola(() => borrar(id)),
+
+    descartar: (id) =>
+      enCola(() => {
+        if (buscar(id)?.guardado) throw new OufitGuardado();
+        return borrar(id);
+      }),
 
     async inspo(id) {
       const fila = buscar(id);

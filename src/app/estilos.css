@@ -97,6 +97,10 @@ summary { width: fit-content; padding-block: 10px; cursor: pointer; }
 .hueco .marco { border: 1px dashed var(--tinta-suave); background: none; }
 .fuera { max-width: 34rem; color: var(--tinta-suave); }
 
+.guardados h2 { padding-block: 8px 16px; }
+.guardados h2:focus, .mensaje h2:focus { outline: none; }
+.contenido-oufit { flex: 1; min-height: 0; padding: 20px var(--margen) 28px; overflow-y: auto; }
+
 /* Las acciones quedan al alcance del pulgar. */
 .barra {
   position: sticky;
@@ -105,7 +109,7 @@ summary { width: fit-content; padding-block: 10px; cursor: pointer; }
   background: var(--papel);
   border-top: 1px solid var(--linea);
 }
-/* Para que el aviso y los botones no tapen el oufit. */
+/* Con un oufit a la vista, lo que queda al alcance es guardarlo: subir otra inspo va al final. */
 .barra.al-final { position: static; }
 .aviso { line-height: 1.4; }
 .barra > p:not(:empty) { padding-bottom: 10px; }
