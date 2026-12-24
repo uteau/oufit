@@ -45,7 +45,10 @@ export function useOufits(activa: boolean) {
     if (activa) void abrir();
   }, [activa, abrir]);
 
-  const recreando = activa && oufits?.sinGuardar?.estado === "recreando";
+  // También uno guardado: se puede reintentar si no se compararon las fotos.
+  const recreando =
+    activa &&
+    [oufits?.sinGuardar, ...(oufits?.guardados ?? [])].some((oufit) => oufit?.estado === "recreando");
   useEffect(() => {
     if (!recreando) return;
     // Un corte breve del wifi no merece un aviso: cada consulta espera a la anterior y se repite.
@@ -111,6 +114,45 @@ export function useOufits(activa: boolean) {
     }
   }
 
+  /** Cambia ese oufit por como quedó, esté guardado o no. */
+  function actualizarOufit(nuevo: OufitJson) {
+    const poner = (oufit: OufitJson) => (oufit.id === nuevo.id ? nuevo : oufit);
+    actualizar((actuales) => ({
+      ...actuales,
+      sinGuardar: actuales.sinGuardar && poner(actuales.sinGuardar),
+      guardados: actuales.guardados.map(poner),
+    }));
+  }
+
+  /** Enseña por qué no se pudo cambiar el oufit y, si respondió la API, cómo está ahora. */
+  async function mostrarFallo(id: string, causa: unknown) {
+    if (estadoDe(causa) === 404) {
+      // Se borró o se sustituyó en otro dispositivo: deja de verse aquí también.
+      actualizar(sinEl(id));
+      setError(mensajeDe(causa));
+    } else setErrorDeOufit({ id, mensaje: mensajeDe(causa) });
+    // La rechazó porque algo cambió en otra parte.
+    if (estadoDe(causa) !== null) await cargar().catch(() => {});
+  }
+
+  /** Repite lo que falló. `sustituir` acepta perder las prendas elegidas a mano. */
+  async function recrearDeNuevo(id: string, sustituir: boolean) {
+    olvidarFallos();
+    setGuardando(true);
+    try {
+      actualizarOufit(
+        await pedirApi<OufitJson>(
+          `/api/oufits/${id}/reintento${sustituir ? "?sustituir=cambios" : ""}`,
+          { method: "POST" },
+        ),
+      );
+    } catch (causa) {
+      await mostrarFallo(id, causa);
+    } finally {
+      setGuardando(false);
+    }
+  }
+
   /** Pone una prenda en una pieza o, con null, la quita. Dice si se pudo. */
   async function cambiarPieza(id: string, posicion: number, prenda: string | null): Promise<boolean> {
     olvidarFallos();
@@ -121,21 +163,10 @@ export function useOufits(activa: boolean) {
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ prenda }),
       });
-      const poner = (oufit: OufitJson) => (oufit.id === id ? cambiado : oufit);
-      actualizar((actuales) => ({
-        ...actuales,
-        sinGuardar: actuales.sinGuardar && poner(actuales.sinGuardar),
-        guardados: actuales.guardados.map(poner),
-      }));
+      actualizarOufit(cambiado);
       return true;
     } catch (causa) {
-      if (estadoDe(causa) === 404) {
-        // Se borró o se sustituyó en otro dispositivo: deja de verse aquí también.
-        actualizar(sinEl(id));
-        setError(mensajeDe(causa));
-      } else setErrorDeOufit({ id, mensaje: mensajeDe(causa) });
-      // La rechazó porque algo cambió en otra parte: se muestra cómo está ahora.
-      if (estadoDe(causa) !== null) await cargar().catch(() => {});
+      await mostrarFallo(id, causa);
       return false;
     } finally {
       setGuardando(false);
@@ -186,6 +217,6 @@ export function useOufits(activa: boolean) {
 
   return {
     oufits, subiendo, guardando, error, errorDeOufit, errorAlAbrir,
-    avisar: setError, olvidarFallos, reintentar, recrear, guardar, cambiarPieza, descartar, borrar,
+    avisar: setError, olvidarFallos, reintentar, recrear, recrearDeNuevo, guardar, cambiarPieza, descartar, borrar,
   };
 }

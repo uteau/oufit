@@ -37,6 +37,15 @@ export const puedeOcupar = ({ tipo, clase }: Vista, etiquetas: Etiquetas) =>
   etiquetas.tipo?.valor === tipo &&
   (!clase || !etiquetas.clase || sonEquivalentes(clase, etiquetas.clase.valor));
 
+/**
+ * Si coincide en clase, también con una equivalente, o en color. Es lo que se exige sin comparar
+ * las fotos: solo cuenta lo que se sabe de las dos partes.
+ */
+export const seParece = (vista: Vista, etiquetas: Etiquetas) =>
+  puedeOcupar(vista, etiquetas) &&
+  ((vista.clase !== null && etiquetas.clase !== null) ||
+    (vista.color !== null && etiquetas.color?.valor === vista.color));
+
 /** Cada foto que se envía tarda y gasta cuota. */
 const PRESELECCIONADAS = 6;
 

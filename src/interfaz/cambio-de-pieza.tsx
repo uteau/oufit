@@ -4,7 +4,7 @@ import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react
 import type { OpcionesJson, PiezaJson, PrendaJson } from "@/api/contrato";
 import { mensajeDe, pedirApi } from "./pedir-api";
 import { cerrarPieza } from "./pieza-abierta";
-import { nombreConClase, pieDe } from "./textos";
+import { BUSCANDO_EN_TU_CLOSET, nombreConClase, pieDe } from "./textos";
 import { useDialogo } from "./use-dialogo";
 
 interface PropsCambioDePieza {
@@ -49,7 +49,7 @@ export function CambioDePieza({
           {prenda ? "Cambiar la prenda" : "Elegir una prenda"}
         </h2>
         <p>En la inspo: {enLaInspo}</p>
-        <p role="status">{!opciones && !fallo && "Buscando en tu clóset…"}</p>
+        <p role="status">{!opciones && !fallo && BUSCANDO_EN_TU_CLOSET}</p>
         {fallo && (
           <>
             <p role="alert" className="error">

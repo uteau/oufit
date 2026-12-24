@@ -222,9 +222,7 @@ test("si no se reconoce ropa, el oufit queda en error y sugiere otra foto", asyn
 test.each<[string, Partial<Estilista>, string]>([
   ["describir", { describir: async () => { throw new FalloDelEstilista("Gemini duerme."); } },
     "No pudimos leer tu inspo. Gemini duerme."],
-  ["comparar", { comparar: async () => { throw new FalloDelEstilista("Gemini duerme."); } },
-    "Leímos tu inspo, pero no pudimos compararla con tus prendas. Gemini duerme."],
-  ["describir sin explicación", { describir: async () => { throw new Error("secreto"); } },
+  ["describir, sin explicación", { describir: async () => { throw new Error("secreto"); } },
     "No pudimos recrear esta inspo. Prueba de nuevo."],
 ])("si falla al %s, el oufit queda en error con un mensaje claro", async (_, falla, mensaje) => {
   vi.spyOn(console, "error").mockImplementation(() => {});

@@ -108,13 +108,16 @@ summary { width: fit-content; padding-block: 10px; cursor: pointer; }
 .incompleta, .cambiar { width: fit-content; border-bottom: 1px solid; color: var(--tinta); }
 
 /* El resultado de recrear: la inspo arriba y las prendas debajo. */
-.oufit [role="status"], .oufit .error { margin-top: 8px; }
+.oufit [role="status"], .oufit [role="status"] > p + p { margin-top: 8px; }
+.sin-comparar { max-width: 34rem; }
+.reintentar { margin-top: 12px; }
+.reintentar .acciones { grid-auto-columns: minmax(auto, max-content); justify-content: start; margin: 10px 0 0; }
 .inspo { display: block; width: 100%; max-height: 56dvh; margin-block: 16px; background: var(--fondo-foto); object-fit: contain; }
 .hueco .marco { border: 1px dashed var(--tinta-suave); background: none; }
 .fuera { max-width: 34rem; color: var(--tinta-suave); }
 
 .guardados h2 { padding-block: 8px 16px; }
-.guardados h2:focus, .mensaje h2:focus, .cambio-de-pieza h2:focus { outline: none; }
+.guardados h2:focus, .mensaje h2:focus, .oufit h2:focus, .cambio-de-pieza h2:focus { outline: none; }
 .contenido-oufit { flex: 1; min-height: 0; padding: 20px var(--margen) 28px; overflow-y: auto; }
 
 /* Las acciones quedan al alcance del pulgar. */

@@ -9,6 +9,8 @@ export const TITULOS: Record<Campo, string> = {
 
 export const BUSCANDO_SUGERENCIAS = "Buscando sugerencias…";
 
+export const BUSCANDO_EN_TU_CLOSET = "Buscando en tu clóset…";
+
 export const conMayuscula = (texto: string) => texto.charAt(0).toUpperCase() + texto.slice(1);
 
 /** Un filtro se ve sin su título al lado: "Abrigo" puede ser tipo o clase, y "Otro" no dice nada. */

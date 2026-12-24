@@ -133,10 +133,11 @@ function explicar(estado: number, datos: unknown): string {
     (detalle) => (detalle as { reason?: unknown } | null)?.reason === "API_KEY_INVALID",
   );
   if (keyInvalida || estado === 401 || estado === 403)
-    return `Gemini no aceptó la key (${estado}). Revisa LLM_API_KEY en .env.`;
+    return `Gemini no aceptó la key (${estado}). Revisa LLM_API_KEY en el archivo .env de la computadora y reinicia oufit.`;
   if (estado === 402)
     return "Gemini pide saldo (402): el proyecto de la key tiene facturación. Usa una key de un proyecto sin ella.";
-  if (estado === 429) return "Se alcanzó el límite de uso de Gemini (429).";
+  if (estado === 429)
+    return "Se alcanzó el límite de uso de Gemini (429). Prueba en unos minutos o, si sigue igual, mañana.";
   // Solo un código como INVALID_ARGUMENT: el mensaje de Google podría traer datos de la cuenta.
   const codigo =
     typeof error?.status === "string" && /^[A-Z_]{1,40}$/.test(error.status) ? ` ${error.status}` : "";

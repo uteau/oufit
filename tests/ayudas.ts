@@ -183,6 +183,10 @@ export const borrarOufit = (api: Api, id: string) =>
 export const descartar = (api: Api, id: string) =>
   pedir(api, `/api/oufits/${id}?solo=sin-guardar`, { method: "DELETE" });
 
+/** `sustituir` acepta perder los cambios que hizo el dueño a mano. */
+export const reintentar = (api: Api, id: string, sustituir = false) =>
+  pedir(api, `/api/oufits/${id}/reintento${sustituir ? "?sustituir=cambios" : ""}`, { method: "POST" });
+
 const ruta = (id: string, pieza: number) => `/api/oufits/${id}/piezas/${pieza}`;
 
 /** Pone esa prenda en la pieza; con null, quita la que haya. */

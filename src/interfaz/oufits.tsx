@@ -1,7 +1,7 @@
 "use client";
 
 import { useSearchParams } from "next/navigation";
-import { useEffect, useId, useRef, type MouseEvent, type RefObject } from "react";
+import { useEffect, useId, useRef, useState, type MouseEvent, type RefObject } from "react";
 import {
   MENSAJE_FORMATO, MENSAJE_PESO, PESO_MAXIMO, type OufitJson, type PiezaJson,
 } from "@/api/contrato";
@@ -13,7 +13,7 @@ import {
 } from "./oufit-abierto";
 import { abrirPieza, cerrarPieza, estaLaPiezaAbierta, usePiezaAbierta } from "./pieza-abierta";
 import { Recorte, useRecorte } from "./recorte";
-import { conMayuscula, cuantasPiezas, cuantasPrendas, diaDe, nombreConClase } from "./textos";
+import { BUSCANDO_EN_TU_CLOSET, conMayuscula, cuantasPiezas, cuantasPrendas, diaDe, nombreConClase } from "./textos";
 import type { UsoDeDescarte } from "./use-descarte";
 import { useDialogo } from "./use-dialogo";
 import type { UsoDeOufits } from "./use-oufits";
@@ -44,6 +44,15 @@ export function SeccionOufits({ oufits: uso, descarte }: PropsSeccion) {
     if (anterior.current && !id) titulo.current?.focus();
     anterior.current = id;
   }, [id]);
+
+  /** Sin key no se puede. */
+  const reintento = (oufitId: string) =>
+    oufits?.sePuedeRecrear
+      ? {
+          ocupado: uso.guardando,
+          alReintentar: (sustituir: boolean) => void uso.recrearDeNuevo(oufitId, sustituir),
+        }
+      : null;
 
   function abrirCambio(oufitId: string, posicion: number) {
     // Un fallo anterior no es de este cambio.
@@ -76,7 +85,14 @@ export function SeccionOufits({ oufits: uso, descarte }: PropsSeccion) {
             </button>
           </section>
         )}
-        {oufit && <Oufit key={oufit.id} oufit={oufit} alTocar={(i) => abrirCambio(oufit.id, i)} />}
+        {oufit && (
+          <Oufit
+            key={oufit.id}
+            oufit={oufit}
+            reintento={reintento(oufit.id)}
+            alTocar={(i) => abrirCambio(oufit.id, i)}
+          />
+        )}
         {!oufit && guardados.length > 0 && <Guardados oufits={guardados} titulo={titulo} />}
         {oufits && !oufit && guardados.length === 0 && oufits.sePuedeRecrear && (
           <section className="mensaje">
@@ -155,6 +171,7 @@ export function SeccionOufits({ oufits: uso, descarte }: PropsSeccion) {
           key={abierto.id}
           oufit={abierto}
           error={fallo(abierto.id)}
+          reintento={reintento(abierto.id)}
           alTocar={(i) => abrirCambio(abierto.id, i)}
           alBorrar={() => uso.borrar(abierto.id)}
         />
@@ -240,7 +257,7 @@ function Guardados({ oufits, titulo }: PropsGuardados) {
                 <span className="nombre" aria-hidden="true">
                   {conMayuscula(diaDe(oufit.creadoEn))}
                 </span>
-                <span>{cuantasPiezas(oufit)}</span>
+                <span>{oufit.estado === "listo" ? cuantasPiezas(oufit) : BUSCANDO_EN_TU_CLOSET}</span>
               </span>
             </a>
           </li>
@@ -253,17 +270,18 @@ function Guardados({ oufits, titulo }: PropsGuardados) {
 interface PropsOufitGuardado {
   oufit: OufitJson;
   error: string | null;
+  reintento: Reintento | null;
   alTocar: (posicion: number) => void;
   /** Dice si el oufit ya no está. */
   alBorrar: () => Promise<boolean>;
 }
 
-function OufitGuardado({ oufit, error, alTocar, alBorrar }: PropsOufitGuardado) {
+function OufitGuardado({ oufit, error, reintento, alTocar, alBorrar }: PropsOufitGuardado) {
   const dialogo = useDialogo(cerrarOufit);
   return (
     <dialog {...dialogo} className="detalle" aria-label={`Oufit del ${diaDe(oufit.creadoEn)}`}>
       <div className="contenido-oufit">
-        <Oufit oufit={oufit} alTocar={alTocar} />
+        <Oufit oufit={oufit} reintento={reintento} alTocar={alTocar} />
       </div>
       <footer className="barra">
         <p role="alert" className="error">
@@ -331,24 +349,56 @@ function FaltaLaKey() {
   );
 }
 
+interface Reintento {
+  /** Si hay algo guardándose: se espera a que termine. */
+  ocupado: boolean;
+  /** Con true, acepta perder las prendas elegidas a mano. */
+  alReintentar: (sustituir: boolean) => void;
+}
+
 interface PropsOufit {
   oufit: OufitJson;
+  /** Null si no se puede. */
+  reintento: Reintento | null;
   /** Se tocó una pieza para cambiarla, por su lugar en el oufit. */
   alTocar: (posicion: number) => void;
 }
 
-function Oufit({ oufit, alTocar }: PropsOufit) {
-  const { estado, error, inspo, piezas } = oufit;
-  const titulo = useId();
+function Oufit({ oufit, reintento, alTocar }: PropsOufit) {
+  const { estado, error, sinComparar, inspo, piezas } = oufit;
+  const idTitulo = useId();
+  const titulo = useRef<HTMLHeadingElement>(null);
+  // Al reintentar, el botón que tenía el foco desaparece: pasa al título.
+  const reintentando = useRef(false);
+  useEffect(() => {
+    if (estado === "recreando" && reintentando.current) titulo.current?.focus();
+    reintentando.current = false;
+  }, [estado]);
+
   return (
-    <article className="oufit" aria-labelledby={titulo}>
-      <h2 id={titulo}>{estado === "listo" ? "Tu oufit" : "Tu inspo"}</h2>
+    <article className="oufit" aria-labelledby={idTitulo}>
+      <h2 id={idTitulo} ref={titulo} tabIndex={-1}>
+        {estado === "listo" ? "Tu oufit" : "Tu inspo"}
+      </h2>
       {/* Siempre está: así el lector de pantalla anuncia el cambio cuando termina. */}
-      <p role="status">
-        {estado === "recreando" && "Buscando en tu clóset… Puedes bloquear el celular mientras tanto."}
-        {estado === "listo" && `${cuantasPiezas(oufit)}, con tu ropa`}
-      </p>
-      {error && <p className="error">{error}</p>}
+      <div role="status">
+        {estado === "recreando" && (
+          <p>{BUSCANDO_EN_TU_CLOSET} Puedes bloquear el celular mientras tanto.</p>
+        )}
+        {estado === "listo" && <p>{cuantasPiezas(oufit)}, con tu ropa</p>}
+        {error && <p className="error">{error}</p>}
+        {sinComparar && <p className="sin-comparar">Elegidas sin comparar las fotos. {sinComparar}</p>}
+      </div>
+      {reintento && (error || sinComparar) && (
+        <Reintentar
+          {...reintento}
+          hayCambios={oufit.cambiadoAMano}
+          alReintentar={(sustituir) => {
+            reintentando.current = true;
+            reintento.alReintentar(sustituir);
+          }}
+        />
+      )}
       <img className="inspo" src={inspo} alt="La inspo" />
       {estado === "listo" && (
         // Sin viñetas, Safari deja de anunciarla como lista si no se dice el rol.
@@ -360,6 +410,57 @@ function Oufit({ oufit, alTocar }: PropsOufit) {
       )}
       <Fuera {...oufit.fuera} />
     </article>
+  );
+}
+
+interface PropsReintentar extends Reintento {
+  hayCambios: boolean;
+}
+
+/** Repetir lo que falló, con una pregunta antes si se pierden prendas elegidas a mano. */
+function Reintentar({ ocupado, hayCambios, alReintentar }: PropsReintentar) {
+  const [paso, setPaso] = useState<"nada" | "confirmar" | "cancelado">("nada");
+  const pregunta = useId();
+
+  function reintentar(sustituir: boolean) {
+    // Si falla, vuelve a estar el botón, con el foco.
+    setPaso(sustituir ? "cancelado" : "nada");
+    alReintentar(sustituir);
+  }
+
+  if (paso !== "confirmar")
+    return (
+      // Con "disabled" perdería el foco al pulsarlo con el teclado.
+      <button
+        type="button"
+        className="boton reintentar"
+        autoFocus={paso === "cancelado"}
+        aria-disabled={ocupado}
+        onClick={
+          ocupado ? undefined : () => (hayCambios ? setPaso("confirmar") : reintentar(false))
+        }
+      >
+        Reintentar
+      </button>
+    );
+  return (
+    <div role="group" aria-labelledby={pregunta} className="reintentar">
+      <p id={pregunta}>Reintentar sustituye las prendas que cambiaste a mano.</p>
+      <div className="acciones">
+        {/* Tiene el foco: un doble toque o Enter no sustituye nada. */}
+        <button type="button" className="boton" autoFocus onClick={() => setPaso("cancelado")}>
+          Cancelar
+        </button>
+        <button
+          type="button"
+          className="boton principal"
+          aria-disabled={ocupado}
+          onClick={ocupado ? undefined : () => reintentar(true)}
+        >
+          Sí, reintentar
+        </button>
+      </div>
+    </div>
   );
 }
 

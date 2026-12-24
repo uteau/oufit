@@ -3,7 +3,7 @@ import { expect, test } from "vitest";
 import { crearEstilistaDeGemini } from "@/closet/estilista-gemini";
 import type { OpcionesDeGemini } from "@/closet/gemini";
 import {
-  esperarOufit, levantarApi, prendaCon, recrear, subirInspo, verOufits, type OufitJson,
+  esperarOufit, levantarApi, prendaCon, recrear, reintentar, subirInspo, verOufits, type OufitJson,
 } from "./ayudas";
 import { conRespuesta, geminiDeMentira, registrar, type Respuesta } from "./gemini-de-mentira";
 
@@ -104,15 +104,13 @@ const deError = (estado: number, status: string, reason?: string): Respuesta => 
 });
 
 test.each<[string, [Respuesta, ...Respuesta[]], RegExp]>([
-  ["key inválida", [deError(400, "INVALID_ARGUMENT", "API_KEY_INVALID")], /^No pudimos leer tu inspo\. Gemini no aceptó la key/],
-  ["límite de uso", [deError(429, "RESOURCE_EXHAUSTED")], /^No pudimos leer tu inspo\. .*límite de uso/],
+  ["key inválida", [deError(400, "INVALID_ARGUMENT", "API_KEY_INVALID")], /^No pudimos leer tu inspo\. Gemini no aceptó la key \(400\)\. Revisa LLM_API_KEY en el archivo \.env de la computadora y reinicia oufit\.$/],
+  ["límite de uso", [deError(429, "RESOURCE_EXHAUSTED")], /^No pudimos leer tu inspo\. Se alcanzó el límite de uso de Gemini \(429\)\. Prueba en unos minutos o, si sigue igual, mañana\.$/],
   ["Google saturado", [deError(503, "UNAVAILABLE")], /^No pudimos leer tu inspo\. Gemini no está disponible.*503/],
   ["silencio", [{}], /^No pudimos leer tu inspo\. .*tardó demasiado/],
   ["foto bloqueada", [{ estado: 200, cuerpo: {} }], /^No pudimos leer tu inspo\. Gemini respondió sin/],
   ["respuesta sin piezas", [conRespuesta({ otra: 1 })], /^No pudimos leer tu inspo\. .*no se entiende/],
   ["inspo sin ropa", [conRespuesta({ piezas: [] })], /^No reconocimos ropa/],
-  ["fallo al comparar", [VISTAS, deError(503, "UNAVAILABLE")], /^Leímos tu inspo, pero no pudimos compararla/],
-  ["comparación sin elecciones", [VISTAS, conRespuesta({})], /^Leímos tu inspo, .*no se entiende/],
 ])("%s: el oufit explica qué pasó, sin reintentar ni mostrar la key", async (_, respuestas, explicacion) => {
   const { recibidas, direccion } = await geminiDeMentira(...respuestas);
   const { api, registro } = await conPrendas({ key: KEY, direccion, limiteMs: 200 });
@@ -124,6 +122,37 @@ test.each<[string, [Respuesta, ...Respuesta[]], RegExp]>([
   expect(recibidas).toHaveLength(respuestas.length);
   expect(registro()).toContain(oufit.id);
   expect(registro() + JSON.stringify(oufit)).not.toContain(KEY);
+});
+
+test.each<[string, Respuesta, RegExp]>([
+  ["key inválida", deError(403, "PERMISSION_DENIED"), /^Gemini no aceptó la key/],
+  ["límite de uso", deError(429, "RESOURCE_EXHAUSTED"), /^Se alcanzó el límite de uso/],
+  ["Google saturado", deError(503, "UNAVAILABLE"), /^Gemini no está disponible/],
+  ["silencio", {}, /tardó demasiado/],
+  ["respuesta sin elecciones", conRespuesta({}), /no se entiende/],
+])("%s al comparar: elige por etiquetas y dice por qué; reintentar no vuelve a describir", async (_, falla, motivo) => {
+  const { recibidas, direccion } = await geminiDeMentira(
+    VISTAS, falla, elecciones({ pieza: 2, motivo: "Igual.", prenda: "P2" }),
+  );
+  const { api, registro, polera, pantalon } = await conPrendas({ key: KEY, direccion, limiteMs: 200 });
+
+  const oufit = await recrear(api);
+
+  expect(oufit).toMatchObject({
+    estado: "listo", error: null,
+    piezas: [{ prenda: { id: polera } }, { prenda: { id: pantalon } }, { prenda: null }],
+  });
+  expect(oufit.sinComparar).toMatch(motivo);
+  expect(recibidas).toHaveLength(2);
+  expect(registro()).toContain(oufit.id);
+  expect(registro() + JSON.stringify(oufit)).not.toContain(KEY);
+
+  expect((await reintentar(api, oufit.id)).status).toBe(202);
+  expect(await esperarOufit(api, oufit.id)).toMatchObject({
+    sinComparar: null, piezas: [{ prenda: null }, { prenda: { id: pantalon } }, { prenda: null }],
+  });
+  expect(recibidas).toHaveLength(3);
+  expect(recibidas[2]!.cuerpo).toEqual(recibidas[1]!.cuerpo);
 });
 
 test.each<[string, OpcionesDeGemini]>([

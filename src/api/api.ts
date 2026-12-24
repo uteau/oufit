@@ -3,7 +3,7 @@ import { EtiquetaNoAdmitida, leerCambios } from "@/closet/etiquetas";
 import { leerFiltros } from "@/closet/filtros";
 import { FotoNoAdmitida, reducir, TIPOS_DE_FOTO, type Foto } from "@/closet/foto";
 import {
-  OufitGuardado, OufitSinTerminar, PrendaNoAdmitida, SinEstilista, type Oufit,
+  CambiosPorSustituir, OufitGuardado, OufitSinTerminar, PrendaNoAdmitida, SinEstilista, type Oufit,
 } from "@/closet/oufits";
 import { describirVista, diferenciaCon, loQueFalta } from "@/closet/redaccion";
 import {
@@ -26,6 +26,13 @@ const OCUPADA = "Esta prenda ya se está procesando. Espera a que termine.";
 const SIN_TERMINAR = "Este oufit aún no está listo para guardarlo.";
 const SIN_TERMINAR_DE_CAMBIAR = "Este oufit aún no está listo para cambiarlo.";
 const YA_GUARDADO = "Ese oufit ya está guardado. Bórralo desde tus oufits.";
+
+const HAY_CAMBIOS =
+  "Cambiaste prendas de este oufit a mano, y reintentar las sustituye. Pulsa otra vez para confirmarlo.";
+
+/** `?sustituir=cambios` al reintentar un oufit: acepta perder las prendas elegidas a mano. */
+const SUSTITUIR = "sustituir";
+const CAMBIOS = "cambios";
 
 /** `?solo=sin-guardar` al borrar un oufit: no lo borra si ya se guardó. */
 const SOLO = "solo";
@@ -63,8 +70,10 @@ const HUECOS = { quitada: "Quitaste esta prenda", borrada: "Borraste esta prenda
 
 const direccionDeInspo = (id: string) => `/api/oufits/${id}/inspo`;
 
-const oufitAJson = ({ id, creadoEn, estado, error, guardado, piezas, cambiadoAMano, fuera }: Oufit): OufitJson => ({
-  id, creadoEn, estado, error, guardado, cambiadoAMano, fuera,
+const oufitAJson = ({
+  id, creadoEn, estado, error, sinComparar, guardado, piezas, cambiadoAMano, fuera,
+}: Oufit): OufitJson => ({
+  id, creadoEn, estado, error, sinComparar, guardado, cambiadoAMano, fuera,
   inspo: direccionDeInspo(id),
   miniatura: enMiniatura(direccionDeInspo(id)),
   piezas: piezas.map(({ vista, prenda, hueco }) => ({
@@ -203,6 +212,12 @@ export function crearApi(closet: Closet): Api {
     return oufit ? Response.json(oufitAJson(oufit)) : error(404, OUFIT_NO_ESTA);
   }
 
+  /** Responde sin esperar a que se recree. */
+  async function reintentarOufit(id: string, sustituir: boolean) {
+    const oufit = await closet.oufits.reintentar(id, sustituir);
+    return oufit ? Response.json(oufitAJson(oufit), { status: 202 }) : error(404, OUFIT_NO_ESTA);
+  }
+
   function verOpciones(id: string, posicion: number) {
     const opciones = closet.oufits.opciones(id, posicion);
     if (!opciones) return error(404, OUFIT_NO_ESTA);
@@ -275,6 +290,8 @@ export function crearApi(closet: Closet): Api {
       if (id && parte === "inspo" && metodo === "GET")
         return servirFoto(await closet.oufits.inspo(id), searchParams.has(MINIATURA));
       if (id && parte === "guardado" && metodo === "PUT") return guardarOufit(id);
+      if (id && parte === "reintento" && metodo === "POST")
+        return reintentarOufit(id, searchParams.get(SUSTITUIR) === CAMBIOS);
     }
     if (api === "api" && recurso === "oufits" && id && parte === "piezas" && /^\d+$/.test(cual ?? "")) {
       const posicion = Number(cual);
@@ -296,6 +313,7 @@ export function crearApi(closet: Closet): Api {
     } catch (causa) {
       if (causa instanceof PrendaOcupada) return error(409, OCUPADA);
       if (causa instanceof OufitSinTerminar) return error(409, SIN_TERMINAR);
+      if (causa instanceof CambiosPorSustituir) return error(409, HAY_CAMBIOS);
       if (causa instanceof OufitGuardado) return error(409, YA_GUARDADO);
       if (causa instanceof SinEstilista) return error(503, SIN_KEY);
       console.error("Fallo inesperado en la API", causa);

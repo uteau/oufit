@@ -1,7 +1,7 @@
 import { join } from "node:path";
 import { crearApi, type Api } from "@/api/api";
 import { abrirCloset } from "@/closet/closet";
-import type { Estilista } from "@/closet/estilista";
+import { FalloDelEstilista, type Estilista } from "@/closet/estilista";
 import { crearEstilistaDeGemini } from "@/closet/estilista-gemini";
 import type { Etiquetador } from "@/closet/etiquetador";
 import { crearEtiquetadorDeGemini } from "@/closet/etiquetador-gemini";
@@ -48,20 +48,32 @@ function elegirEtiquetador(): Etiquetador {
 }
 
 function elegirEstilista(): Estilista {
-  // Para las pruebas de navegador: no llama a Google, y tarda para que se vea la espera.
-  if (process.env.OUFIT_ESTILISTA === "simulado")
+  // Para las pruebas de navegador: no llama a Google, y tarda para que se vea la espera. El
+  // inestable falla la primera vez que hace cada cosa.
+  const simulado = process.env.OUFIT_ESTILISTA;
+  if (simulado === "simulado" || simulado === "simulado-inestable") {
+    const hechas = new Set<string>();
+    const fallarUnaVez = (cual: string, mensaje: string) => {
+      if (simulado !== "simulado-inestable" || hechas.has(cual)) return;
+      hechas.add(cual);
+      throw new FalloDelEstilista(mensaje);
+    };
     return {
       disponible: true,
       async describir() {
         await new Promise((r) => setTimeout(r, 1500));
+        fallarUnaVez("describir", "Se alcanzó el límite de uso de Gemini (429).");
         return [
           { tipo: "accesorio", clase: "jockey", color: "negro", estampado: "liso" },
           { tipo: "abrigo", clase: "blazer", color: "negro", estampado: "liso" },
         ];
       },
-      comparar: async ({ piezas }) =>
-        piezas.map(({ candidatas }, pieza) => ({ pieza, prenda: candidatas[0]! })),
+      async comparar({ piezas }) {
+        fallarUnaVez("comparar", "Gemini no está disponible en este momento (503). Prueba más tarde.");
+        return piezas.map(({ candidatas }, pieza) => ({ pieza, prenda: candidatas[0]! }));
+      },
     };
+  }
   return crearEstilistaDeGemini({
     key: process.env.LLM_API_KEY,
     modelo: process.env.LLM_MODELO,

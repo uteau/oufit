@@ -31,7 +31,7 @@ async function puertoLibre(): Promise<number> {
 export const test = base.extend<{
   app: App;
   etiquetador: "ninguno" | "simulado" | "simulado-lento";
-  estilista: "ninguno" | "simulado";
+  estilista: "ninguno" | "simulado" | "simulado-inestable";
 }>({
   etiquetador: ["ninguno", { option: true }],
   estilista: ["ninguno", { option: true }],
