@@ -37,9 +37,14 @@ export type CambiosDeEtiquetas = { [C in Campo]?: ValorDeEtiqueta<C> };
 export const aEtiqueta = (valor: string | readonly string[], origen: Origen) =>
   Array.isArray(valor) && valor.length === 0 ? null : { valor, origen };
 
-/** Cómo quedan las etiquetas cuando el dueño hace esos cambios. */
+/** Cómo quedan las etiquetas cuando el dueño hace esos cambios. Las listas, en el orden de `VALORES`. */
 export function conCambios(etiquetas: Etiquetas, cambios: CambiosDeEtiquetas): Etiquetas {
-  const fijadas = Object.entries(cambios).map(([campo, valor]) => [campo, aEtiqueta(valor, "dueno")]);
+  const fijadas = Object.entries(cambios).map(([campo, valor]) => {
+    const enOrden = Array.isArray(valor)
+      ? VALORES[campo as Campo].filter((uno) => (valor as string[]).includes(uno))
+      : valor;
+    return [campo, aEtiqueta(enOrden, "dueno")];
+  });
   return { ...etiquetas, ...Object.fromEntries(fijadas) };
 }
 

@@ -131,14 +131,18 @@ test("abrir una prenda, etiquetarla y borrarla", async ({ page, app }) => {
   for (const etiqueta of ["Vestido", "Abrigo", "Negro", "Formal", "Otoño", "Invierno"])
     await detalle.getByLabel(etiqueta).check();
   await detalle.getByLabel("Otoño").uncheck();
+  await detalle.getByLabel("Primavera").check();
   await expect(page.getByRole("dialog", { name: "Abrigo" })).toBeVisible();
   await page.goBack();
 
   await expect(detalle).toBeHidden();
   await expect(page.getByText("Faltan etiquetas")).toBeHidden();
+  // En el orden del año, no en el que se tocaron, y sin esperar a recargar.
+  await page.waitForLoadState("networkidle");
+  await expect(page.getByText("Negro · primavera, invierno")).toBeVisible();
   await page.reload();
   await page.getByRole("link", { name: /^Abrigo, subida el/ }).click();
-  for (const etiqueta of ["Abrigo", "Negro", "Formal", "Invierno"])
+  for (const etiqueta of ["Abrigo", "Negro", "Formal", "Primavera", "Invierno"])
     await expect(detalle.getByLabel(etiqueta)).toBeChecked();
   await expect(detalle.getByLabel("Otoño")).not.toBeChecked();
 
