@@ -367,7 +367,8 @@ test.describe("con key", () => {
   test("un archivo que no es una foto explica por qué, también al volver a la sección", async ({ page, app }) => {
     await page.goto(`${app.url}/?seccion=oufits`);
     await elegir(page, Buffer.from("no soy una foto"));
-    await expect(page.getByText("no es una foto que podamos usar")).toBeVisible();
+    // Mientras se cierra el recorte, el aviso está también en él: el primero es el de la sección.
+    await expect(page.getByText("no es una foto que podamos usar").first()).toBeVisible();
     await page.getByRole("link", { name: "Clóset" }).click();
     await expect(page.getByText("Tu clóset está vacío")).toBeVisible();
     await irAOufits(page);
