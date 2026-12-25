@@ -83,6 +83,18 @@ test("descartar no borra un oufit que ya se guardó en otro dispositivo", async 
   expect((await verOufits(api)).guardados).toEqual([oufit]);
 });
 
+test.each(["?solo=", "?solo=otra-cosa", "?solo=sin_guardar"])(
+  "si no se entiende qué borrar (%s), no se borra nada",
+  async (condicion) => {
+    const { api } = await levantarApi({ estilista: estilistaQueVe([BLAZER]).estilista });
+    const oufit = await recrearYGuardar(api);
+    const respuesta = await pedir(api, `/api/oufits/${oufit.id}${condicion}`, { method: "DELETE" });
+    expect(respuesta.status).toBe(400);
+    expect((await respuesta.json()).error).toBe("No borramos el oufit: la petición no es válida. Recarga la página.");
+    expect((await verOufits(api)).guardados).toEqual([oufit]);
+  },
+);
+
 test("solo se guarda un oufit terminado, y guardarlo dos veces no cambia nada", async () => {
   vi.spyOn(console, "error").mockImplementation(() => {});
   const pausa = Promise.withResolvers<void>();

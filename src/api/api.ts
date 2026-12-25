@@ -55,7 +55,7 @@ const HAY_SIN_GUARDAR =
 /** `?descartar=<id>` al recrear una inspo: el oufit sin guardar que se acepta perder. */
 const DESCARTAR = "descartar";
 
-/** `?solo=sin-guardar` al borrar un oufit: no lo borra si ya se guardó. */
+/** `?solo=sin-guardar` al borrar un oufit: no lo borra si ya se guardó. Otro valor se rechaza. */
 const SOLO = "solo";
 const SIN_GUARDAR = "sin-guardar";
 
@@ -266,9 +266,12 @@ export function crearApi(closet: Closet): Api {
     }
   }
 
-  async function borrarOufit(id: string, soloSinGuardar: boolean) {
+  async function borrarOufit(id: string, solo: string | null) {
+    // Ante la duda no se borra: podría ser uno guardado.
+    if (solo !== null && solo !== SIN_GUARDAR)
+      return error(400, "No borramos el oufit: la petición no es válida. Recarga la página.");
     const { oufits } = closet;
-    const existia = await (soloSinGuardar ? oufits.descartar(id) : oufits.borrar(id));
+    const existia = await (solo === SIN_GUARDAR ? oufits.descartar(id) : oufits.borrar(id));
     return existia ? new Response(null, { status: 204 }) : error(404, OUFIT_NO_ESTA);
   }
 
@@ -310,7 +313,7 @@ export function crearApi(closet: Closet): Api {
         );
       if (id && !parte && metodo === "GET") return consultarOufit(id);
       if (id && !parte && metodo === "DELETE")
-        return borrarOufit(id, searchParams.get(SOLO) === SIN_GUARDAR);
+        return borrarOufit(id, searchParams.get(SOLO));
       if (id && parte === "inspo" && metodo === "GET")
         return servirFoto(await closet.oufits.inspo(id), searchParams.has(MINIATURA));
       if (id && parte === "guardado" && metodo === "PUT") return guardarOufit(id);
