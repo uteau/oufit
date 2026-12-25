@@ -457,6 +457,71 @@ test("corregir una prenda borrada en otro dispositivo lo dice y la quita de la p
   expect(new URL(page.url()).search).toBe("");
 });
 
+test("si la prenda abierta se borra en otro dispositivo, se cierra sin dejar pasos de más hacia atrás", async ({
+  page,
+  app,
+}) => {
+  const detalle = await abrirNueva(page, app.url, await foto(40, 30).toBuffer());
+  const id = new URL(page.url()).searchParams.get("prenda");
+  await page.request.post(`${app.url}/api/prendas`, {
+    multipart: {
+      foto: { name: "otra.jpg", mimeType: "image/jpeg", buffer: await foto(40, 30).toBuffer() },
+    },
+  });
+  // Mientras la otra se procesa, el clóset se vuelve a consultar solo.
+  await page.route("**/api/prendas", async (ruta) => {
+    const respuesta = await ruta.fetch();
+    const { prendas } = await respuesta.json();
+    const procesando = (p: { id: string }) => (p.id === id ? p : { ...p, estado: "procesando" });
+    await ruta.fulfill({ response: respuesta, json: { prendas: prendas.map(procesando) } });
+  });
+  await page.reload();
+  await expect(detalle).toBeVisible();
+
+  await page.request.delete(`${app.url}/api/prendas/${id}`);
+
+  await expect(detalle).toBeHidden();
+  await expect(page).toHaveURL(`${app.url}/`);
+  await expect(page.getByText("No encontramos esa prenda.")).not.toBeAttached();
+
+  // Una consulta a medias al apagar la app haría fallar la prueba.
+  await page.unrouteAll({ behavior: "ignoreErrors" });
+  // También si se entra con su dirección.
+  await page.goto(`${app.url}/?prenda=${id}`);
+  await expect(page).toHaveURL(`${app.url}/`);
+});
+
+test("si la API rechaza un cambio se vuelve a consultar, sin conexión no, y borrar lo que ya no está no avisa", async ({
+  page,
+  app,
+}) => {
+  const detalle = await abrirNueva(page, app.url, await foto(40, 30).toBuffer());
+  const alerta = detalle.getByRole("alert");
+  await page.waitForLoadState("networkidle");
+  let consultas = 0;
+  page.on("request", (peticion) => {
+    if (peticion.method() === "GET" && peticion.url() === `${app.url}/api/prendas`) consultas++;
+  });
+
+  await page.route("**/etiquetas", (r) => r.abort());
+  await opcion(detalle, "Tipo", "Vestido").click();
+  await expect(alerta).toHaveText(SIN_CONEXION);
+  expect(consultas).toBe(0);
+
+  await page.route("**/etiquetas", (r) => r.fulfill({ status: 500, json: { error: "Algo falló." } }));
+  await opcion(detalle, "Tipo", "Vestido").click();
+  await expect(alerta).toHaveText("Algo falló.");
+  expect(consultas).toBe(1);
+
+  const id = new URL(page.url()).searchParams.get("prenda");
+  await page.request.delete(`${app.url}/api/prendas/${id}`);
+  await detalle.getByRole("button", { name: "Borrar" }).click();
+  await detalle.getByRole("button", { name: "Sí, borrar" }).click();
+  await expect(page.getByText("Tu clóset está vacío")).toBeVisible();
+  await expect(detalle).toBeHidden();
+  await expect(page.getByText("No encontramos esa prenda.")).not.toBeAttached();
+});
+
 for (const [cuando, borradoResponde] of [
   ["después de borrar la prenda", "antes"],
   ["mientras se borra la prenda", "después"],

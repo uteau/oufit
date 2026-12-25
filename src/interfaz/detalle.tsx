@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import type { PrendaJson } from "@/api/contrato";
 import { CLASES } from "@/closet/etiquetas";
 import { AccionesDelDetalle } from "./acciones-del-detalle";
@@ -15,6 +15,13 @@ import { type CambioDeFoto, type Correccion, type UsoDelCloset } from "./use-clo
 export function DetalleAbierto({ closet }: { closet: UsoDelCloset }) {
   const id = usePrendaAbierta();
   const prenda = closet.prendas?.find((p) => p.id === id);
+
+  // Se borró en otro dispositivo: sin esto, "atrás" cerraría algo que no se ve.
+  const sobra = closet.prendas && !prenda ? id : null;
+  useEffect(() => {
+    if (sobra !== null && estaAbierta(sobra)) cerrarPrenda();
+  }, [sobra]);
+
   if (!prenda) return null;
   const { errorDePrenda } = closet;
   return (

@@ -6,7 +6,7 @@ import {
   MENSAJE_PESO, PESO_MAXIMO, type ListaJson, type PorCompletarJson, type PrendaJson,
 } from "@/api/contrato";
 import { estadoDe, mensajeDe, pedirApi } from "./pedir-api";
-import { cerrarPrenda, estaAbierta } from "./prenda-abierta";
+import { estaAbierta } from "./prenda-abierta";
 import { useConfirmado, type Rechazo } from "./use-confirmado";
 import { useConsultaPeriodica } from "./use-consulta-periodica";
 
@@ -126,13 +126,10 @@ export function useCloset() {
   /** El fallo se ve en el detalle de la prenda o, si el dueño ya salió de ahí, en el clóset. */
   function avisarDelFallo(id: string, queFallo: string, { motivo, causa }: Rechazo) {
     if (motivo === "ya_no_estaba") return;
-    if (motivo === "desaparecio") {
-      setError(mensajeDe(causa));
-      if (estaAbierta(id)) cerrarPrenda();
-      return;
-    }
     const mensaje = mensajeDe(causa);
-    if (estaAbierta(id)) setErrorDePrenda({ id, mensaje });
+    // El detalle se cierra solo cuando su prenda deja de estar.
+    if (motivo === "desaparecio") setError(mensaje);
+    else if (estaAbierta(id)) setErrorDePrenda({ id, mensaje });
     else setError(`${queFallo} ${mensaje}`);
   }
 
