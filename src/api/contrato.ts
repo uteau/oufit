@@ -16,6 +16,8 @@ export interface PrendaJson {
   /** Si la IA aún puede sugerir etiquetas para esta foto. La prenda ya está `lista`. */
   etiquetando: boolean;
   etiquetas: Etiquetas;
+  /** Si la IA puede llenar alguno de sus campos vacíos. Uno que el dueño vació no cuenta. */
+  sePuedeCompletar: boolean;
   /** En cuántos oufits guardados está. */
   oufits: number;
 }
@@ -72,7 +74,7 @@ export interface OufitsJson {
   guardados: OufitJson[];
 }
 
-/** Identificadores de prendas: las que se pueden completar o las que se pide completar. */
+/** Identificadores de prendas: las que se pide completar o las que quedaron pedidas. */
 export interface PorCompletarJson {
   prendas: string[];
 }

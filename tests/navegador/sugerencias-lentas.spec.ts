@@ -43,6 +43,8 @@ test("guardar una etiqueta con la red lenta no esconde las sugerencias que llega
   await expect(detalle.getByLabel("Negro")).toBeChecked();
   await expect(detalle.getByText("Buscando sugerencias…")).toBeHidden();
 
+  // Sin otra consulta que lo arregle: la respuesta vieja no debe estropear nada.
+  await page.route("**/api/prendas", (r) => r.abort());
   const llego = page.waitForResponse("**/etiquetas");
   soltar.resolve();
   await (await llego).finished();
@@ -51,4 +53,7 @@ test("guardar una etiqueta con la red lenta no esconde las sugerencias que llega
 
   await expect(opcion(detalle, "Tipo", "Vestido")).toBeChecked();
   await expect(detalle.getByLabel("Negro")).toBeChecked();
+  // Aquella respuesta decía que no se podía completar: la IA aún no terminaba.
+  await detalle.getByRole("button", { name: "Volver al clóset" }).click();
+  await expect(page.getByRole("button", { name: "Completar etiquetas" })).toBeVisible();
 });

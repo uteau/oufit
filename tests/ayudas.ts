@@ -76,7 +76,7 @@ export const reprocesar = (api: Api, id: string) =>
 
 /** Las prendas que la API dice que se pueden completar. */
 export const porCompletar = async (api: Api): Promise<string[]> =>
-  (await (await pedir(api, "/api/etiquetas/por-completar")).json()).prendas;
+  (await listar(api)).filter((prenda) => prenda.sePuedeCompletar).map(({ id }) => id);
 
 export const completar = (api: Api, prendas: unknown) =>
   pedir(api, "/api/etiquetas/por-completar", {

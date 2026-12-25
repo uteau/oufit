@@ -28,6 +28,8 @@ export interface Prenda {
   /** Si faltan las sugerencias del Etiquetador. Se piden cuando la prenda ya está `lista`. */
   etiquetando: boolean;
   etiquetas: Etiquetas;
+  /** Si tiene campos vacíos que la IA puede llenar ahora. Nunca, si no hay IA. */
+  sePuedeCompletar: boolean;
   /** En cuántos oufits guardados está. */
   oufits: number;
 }
@@ -70,8 +72,6 @@ export interface Closet {
    * Falla como `reprocesar`, y lanza `FotoNoAdmitida` como `agregar`.
    */
   reemplazarFoto(id: string, bytes: Uint8Array<ArrayBuffer>): Promise<Prenda | null>;
-  /** Las prendas con campos vacíos que la IA puede llenar. Ninguna si no hay IA. */
-  porCompletar(): string[];
   /**
    * Pide a la IA, en segundo plano, solo los campos vacíos de esas prendas.
    * Devuelve las que quedaron pedidas: omite las que ya no se pueden completar.
@@ -118,20 +118,6 @@ const DEMASIADOS_INTENTOS =
 
 /** Cada foto se guarda con un nombre nuevo. Las prendas antiguas usan el nombre sin versión. */
 const versionDe = (archivo: string) => parse(archivo).name.split("-")[1] ?? "";
-
-const aPrenda = (fila: Fila): Prenda => ({
-  id: fila.id,
-  creadaEn: fila.creada_en,
-  estado: fila.estado,
-  versiones: {
-    original: versionDe(fila.foto_original),
-    catalogo: fila.foto_catalogo && versionDe(fila.foto_catalogo),
-  },
-  error: fila.estado === "error" ? (fila.error ?? FALLO_SIN_EXPLICAR) : null,
-  etiquetando: fila.por_etiquetar !== 0,
-  etiquetas: leerEtiquetas(fila.etiquetas),
-  oufits: fila.oufits,
-});
 
 export function abrirCloset({
   carpeta, duenoId, fotografo, etiquetador, estilista,
@@ -341,6 +327,21 @@ export function abrirCloset({
     return camposPorLlenar(fila.etiquetas).length > 0;
   }
 
+  const aPrenda = (fila: Fila): Prenda => ({
+    id: fila.id,
+    creadaEn: fila.creada_en,
+    estado: fila.estado,
+    versiones: {
+      original: versionDe(fila.foto_original),
+      catalogo: fila.foto_catalogo && versionDe(fila.foto_catalogo),
+    },
+    error: fila.estado === "error" ? (fila.error ?? FALLO_SIN_EXPLICAR) : null,
+    etiquetando: fila.por_etiquetar !== 0,
+    etiquetas: leerEtiquetas(fila.etiquetas),
+    sePuedeCompletar: sePuedeCompletar(fila),
+    oufits: fila.oufits,
+  });
+
   const todas = () =>
     db
       .prepare(`${PRENDAS} WHERE dueno_id = ? ORDER BY creada_en DESC, rowid DESC`)
@@ -432,8 +433,6 @@ export function abrirCloset({
         reemplazando.delete(id);
       }
     },
-
-    porCompletar: () => todas().filter(sePuedeCompletar).map(({ id }) => id),
 
     completar(ids) {
       const pedidas = todas().filter((fila) => ids.includes(fila.id) && sePuedeCompletar(fila));

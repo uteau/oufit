@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
-import { CAMPOS, conCambios, type CambiosDeEtiquetas, type Etiquetas } from "@/closet/etiquetas";
+import { conCambios, type CambiosDeEtiquetas, type Etiquetas } from "@/closet/etiquetas";
 import {
   MENSAJE_PESO, PESO_MAXIMO, type ListaJson, type PorCompletarJson, type PrendaJson,
 } from "@/api/contrato";
@@ -11,14 +11,6 @@ import { useConfirmado, type Rechazo } from "./use-confirmado";
 import { useConsultaPeriodica } from "./use-consulta-periodica";
 
 const POR_COMPLETAR = "/api/etiquetas/por-completar";
-
-/** Lo que puede cambiar qué prendas se pueden completar. */
-const huellaDe = (prendas: PrendaJson[] | null) =>
-  prendas
-    ?.map(({ id, estado, etiquetando, etiquetas }) =>
-      [id, estado, etiquetando, ...CAMPOS.filter((campo) => !etiquetas[campo])].join(),
-    )
-    .join(" ") ?? null;
 
 const CLOSET = {
   ruta: "/api/prendas",
@@ -51,7 +43,7 @@ export function useCloset() {
   const { confirmado, ultimo, cargar, ponerAlDia, actualizar, cambiar, borrar: quitar } =
     useConfirmado<ListaJson>(CLOSET);
   const confirmadas = confirmado?.prendas ?? null;
-  const [hayPorCompletar, setHayPorCompletar] = useState(false);
+  const hayPorCompletar = confirmadas?.some((p) => p.sePuedeCompletar) ?? false;
   const [subiendo, setSubiendo] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [errorDePrenda, setErrorDePrenda] = useState<{ id: string; mensaje: string } | null>(null);
@@ -75,21 +67,6 @@ export function useCloset() {
     setError(null);
     void abrir();
   }
-
-  // Solo el servidor sabe si hay key y qué campos vació el dueño a propósito.
-  const huella = huellaDe(confirmadas);
-  useEffect(() => {
-    if (huella === null) return;
-    let activo = true;
-    pedirApi<PorCompletarJson>(POR_COMPLETAR, { cache: "no-store" }).then(
-      ({ prendas: ids }) => activo && setHayPorCompletar(ids.length > 0),
-      // Es una ayuda opcional: sin respuesta, se queda como estaba.
-      () => {},
-    );
-    return () => {
-      activo = false;
-    };
-  }, [huella]);
 
   const prendas = confirmadas?.map((p) => ({
     ...p,
@@ -162,10 +139,18 @@ export function useCloset() {
           });
           return { porGuardar, guardada };
         },
-        // Solo lo corregido: mientras llegaba esta respuesta pudo cambiar el resto, y también
-        // las sugerencias de la IA.
-        (actual, { porGuardar }) =>
-          conPrenda(actual, id, (p) => ({ ...p, etiquetas: conCambios(p.etiquetas, porGuardar) })),
+        // De las etiquetas, solo lo corregido: mientras llegaba esta respuesta pudo cambiar el
+        // resto, y también las sugerencias de la IA.
+        (actual, { porGuardar, guardada }) =>
+          conPrenda(actual, id, (p) => {
+            // Si es de antes de que la IA terminara, lo que ya se ve es más nuevo.
+            const alDia = guardada.estado === p.estado && guardada.etiquetando === p.etiquetando;
+            return {
+              ...p,
+              etiquetas: conCambios(p.etiquetas, porGuardar),
+              sePuedeCompletar: (alDia ? guardada : p).sePuedeCompletar,
+            };
+          }),
       );
       if (resultado.rechazo)
         avisarDelFallo(id, "No pudimos guardar las etiquetas.", resultado.rechazo);
@@ -223,9 +208,8 @@ export function useCloset() {
   async function consultarPorCompletar(): Promise<string[] | null> {
     olvidarFallos();
     try {
-      const { prendas: ids } = await pedirApi<PorCompletarJson>(POR_COMPLETAR, { cache: "no-store" });
-      setHayPorCompletar(ids.length > 0);
-      return ids;
+      const { prendas: actuales } = await cargar();
+      return actuales.filter((p) => p.sePuedeCompletar).map((p) => p.id);
     } catch (causa) {
       setError(mensajeDe(causa));
       return null;
@@ -244,7 +228,9 @@ export function useCloset() {
           body: JSON.stringify({ prendas: ids }),
         }),
       ({ prendas: actuales }, { prendas: pedidas }) => ({
-        prendas: actuales.map((p) => (pedidas.includes(p.id) ? { ...p, etiquetando: true } : p)),
+        prendas: actuales.map((p) =>
+          pedidas.includes(p.id) ? { ...p, etiquetando: true, sePuedeCompletar: false } : p,
+        ),
       }),
     );
     if (resultado.rechazo) {

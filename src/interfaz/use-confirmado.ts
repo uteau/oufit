@@ -39,11 +39,12 @@ export function useConfirmado<T>({ ruta, sin }: OpcionesConfirmado<T>) {
     setConfirmado(nuevo);
   }, []);
 
-  /** Lanza si no se pudo consultar. */
+  /** Devuelve lo que respondió el servidor, aunque ya no se muestre. Lanza si no se pudo consultar. */
   const cargar = useCallback(async () => {
     const versionPedida = ++version.current;
     const respuesta = await pedirApi<T>(ruta, { cache: "no-store" });
     if (versionPedida === version.current) mostrar(respuesta);
+    return respuesta;
   }, [mostrar, ruta]);
 
   /** Vuelve a consultar. Si no se puede, se queda lo que había. */

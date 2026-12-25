@@ -83,6 +83,7 @@ function aJson(prenda: Prenda): PrendaJson {
     miniaturas: { original: enMiniatura(original), catalogo: catalogo && enMiniatura(catalogo) },
     etiquetando: prenda.etiquetando,
     etiquetas: prenda.etiquetas,
+    sePuedeCompletar: prenda.sePuedeCompletar,
     oufits: prenda.oufits,
   };
 }
@@ -325,11 +326,8 @@ export function crearApi(closet: Closet): Api {
       if (resto.length === 1 && resto[0] === "opciones" && metodo === "GET")
         return verOpciones(id, posicion);
     }
-    if (api === "api" && recurso === "etiquetas" && id === "por-completar" && !parte) {
-      if (metodo === "GET")
-        return Response.json({ prendas: closet.porCompletar() } satisfies PorCompletarJson);
-      if (metodo === "POST") return completar(peticion);
-    }
+    if (api === "api" && recurso === "etiquetas" && id === "por-completar" && !parte && metodo === "POST")
+      return completar(peticion);
     return error(404, "Esa dirección no existe.");
   }
 

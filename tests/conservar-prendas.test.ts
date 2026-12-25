@@ -128,6 +128,7 @@ test("un clóset creado antes de las etiquetas se abre con sus prendas y se pued
     creadaEn: "2026-12-23T10:00:00.000Z",
     estado: "lista",
     etiquetando: false,
+    sePuedeCompletar: false,
     oufits: 0,
     error: null,
     fotos: {

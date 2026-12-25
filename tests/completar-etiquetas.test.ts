@@ -84,6 +84,18 @@ test("lo que el dueño vació a propósito sigue vacío, y si no falta nada más
   expect(etiquetador.enviadas).toBe(1);
 });
 
+test("la respuesta a cada cambio dice si la prenda se puede completar", async () => {
+  const { api, id } = await closetDeLaV1();
+  const alCorregir = async (cambios: unknown) => (await corregir(api, id, cambios)).json();
+
+  expect(await alCorregir({ clase: "polera" })).toMatchObject({ sePuedeCompletar: true });
+  expect(await alCorregir({ estampado: "liso" })).toMatchObject({ sePuedeCompletar: false });
+  expect(await alCorregir({ temporadas: [] })).toMatchObject({ sePuedeCompletar: false });
+  // Cambiar el tipo quita la clase, y la IA puede volver a sugerirla.
+  expect(await alCorregir({ tipo: "abrigo" })).toMatchObject({ sePuedeCompletar: true });
+  expect(await (await reprocesar(api, id)).json()).toMatchObject({ sePuedeCompletar: false });
+});
+
 test("una clase que no es del tipo que ya tenía la prenda se descarta", async () => {
   const { api, id, etiquetador } = await closetDeLaV1();
   etiquetador.respuesta = async () => ({ ...AHORA, tipo: "abrigo", clase: "chaqueta" });
