@@ -14,6 +14,7 @@ type Escribir = (ruta: string, bytes: Uint8Array) => Promise<void>;
 const disco = vi.hoisted(() => ({
   aMitad: null as null | (() => Promise<void>),
   antesDeLeer: null as null | (() => Promise<unknown>),
+  trasBorrar: null as null | (() => Promise<void>),
 }));
 vi.mock("node:fs/promises", async (original) => {
   const real = await original<typeof import("node:fs/promises")>();
@@ -29,11 +30,16 @@ vi.mock("node:fs/promises", async (original) => {
     await antes?.();
     return real.readFile(ruta);
   };
-  return { ...real, writeFile, readFile };
+  const rm: typeof real.rm = async (ruta, opciones) => {
+    await real.rm(ruta, opciones);
+    await disco.trasBorrar?.();
+  };
+  return { ...real, writeFile, readFile, rm };
 });
 afterEach(() => {
   disco.aMitad = null;
   disco.antesDeLeer = null;
+  disco.trasBorrar = null;
   vi.restoreAllMocks();
 });
 
@@ -188,6 +194,45 @@ test("una foto que se borra justo antes de leerla ya no está, sea de una prenda
   expect((await pedir(api, `/api/prendas/${id}/fotos/original`)).status).toBe(404);
   disco.antesDeLeer = () => borrarOufit(api, oufit.id);
   expect((await pedir(api, oufit.inspo)).status).toBe(404);
+});
+
+test("una foto que se pide mientras se borra ya no está, sea de una prenda o una inspo", async () => {
+  const { api } = await levantarApi({ estilista: estilistaQueVe([BLAZER]).estilista });
+  const id = await prendaCon(api, { tipo: "abrigo" });
+  const oufit = await recrearYGuardar(api);
+
+  for (const [foto, borrarla] of [
+    [`/api/prendas/${id}/fotos/original`, () => borrar(api, id)],
+    [oufit.inspo, () => borrarOufit(api, oufit.id)],
+  ] as const) {
+    const borrado = Promise.withResolvers<void>();
+    const pausa = Promise.withResolvers<void>();
+    disco.trasBorrar = () => (borrado.resolve(), pausa.promise);
+    const respuesta = borrarla();
+    await borrado.promise;
+    const pedida = pedir(api, foto);
+    // Para que intente leerla cuando el archivo ya no está y su dueña sí.
+    await new Promise((r) => setTimeout(r, 50));
+    pausa.resolve();
+    expect((await respuesta).status).toBe(204);
+    expect((await pedida).status).toBe(404);
+  }
+});
+
+test("si no se puede confirmar la subida, no queda nada de la prenda", async () => {
+  callarErrores();
+  const { api, carpeta } = await levantarApi();
+  const db = new DatabaseSync(join(carpeta, "oufit.db"));
+  db.exec(`
+    CREATE TRIGGER sin_confirmar BEFORE UPDATE OF subiendo ON prendas
+    BEGIN SELECT RAISE(ABORT, 'no se puede escribir'); END;
+  `);
+  db.close();
+
+  expect((await subir(api, await fotoJpg())).status).toBe(500);
+
+  expect(await listar(api)).toEqual([]);
+  expect(await fotos(carpeta)).toEqual([]);
 });
 
 test("un clóset creado antes de marcar las subidas conserva todas sus prendas, también sin fotos", async () => {

@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import { join, parse } from "node:path";
+import { basename, join, parse } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import type { Estilista } from "./estilista";
 import { EtiquetadorAgotado, type Etiquetador } from "./etiquetador";
@@ -105,6 +105,9 @@ const COMPLETAR = 2;
 
 const PRENDAS = `SELECT prendas.*, ${COLUMNA_ETIQUETAS}, ${COLUMNA_OUFITS} FROM prendas`;
 
+/** Las del dueño que ya terminaron de subirse: las demás aún no existen para nadie. */
+const VISIBLES = "dueno_id = ? AND subiendo = 0";
+
 const VOLVER_A_PROCESAR =
   "UPDATE prendas SET estado = 'procesando', error = NULL, intentos = 0, por_etiquetar = 0";
 
@@ -118,6 +121,7 @@ const DEMASIADOS_INTENTOS =
 /** Cada foto se guarda con un nombre nuevo. */
 const archivoNuevo = (id: string, cual: CualFoto, { formato }: Foto) =>
   join(id, `${cual}-${randomUUID().slice(0, 8)}.${formato}`);
+const esFotoDePrenda = (nombre: string) => /^(original|catalogo)[-.]/.test(nombre);
 /** Las prendas antiguas usan el nombre sin versión. */
 const versionDe = (archivo: string) => parse(archivo).name.split("-")[1] ?? "";
 
@@ -137,8 +141,7 @@ export function abrirCloset({
       error TEXT,
       intentos INTEGER NOT NULL DEFAULT 0,
       por_etiquetar INTEGER NOT NULL DEFAULT 0,
-      -- 1 desde que se registra hasta que su foto original termina de escribirse. Mientras tanto,
-      -- la prenda aún no existe para nadie.
+      -- 1 desde que se registra hasta que su foto original termina de escribirse.
       subiendo INTEGER NOT NULL DEFAULT 0
     ) STRICT;
     CREATE INDEX IF NOT EXISTS prendas_por_dueno ON prendas (dueno_id, creada_en);
@@ -158,7 +161,7 @@ export function abrirCloset({
   let cerrado = false;
 
   const buscar = (id: string) =>
-    db.prepare(`${PRENDAS} WHERE id = ? AND dueno_id = ? AND subiendo = 0`).get(id, duenoId) as
+    db.prepare(`${PRENDAS} WHERE id = ? AND ${VISIBLES}`).get(id, duenoId) as
       | Fila
       | undefined;
 
@@ -176,8 +179,9 @@ export function abrirCloset({
   async function quitarFotosViejas(id: string): Promise<void> {
     const fila = buscar(id);
     if (!fila) return;
+    const enUso = [fila.foto_original, fila.foto_catalogo ?? ""].map((archivo) => basename(archivo));
     try {
-      await fotos.quitarViejas(id, [fila.foto_original, fila.foto_catalogo ?? ""]);
+      await fotos.quitar(id, (nombre) => esFotoDePrenda(nombre) && !enUso.includes(nombre));
     } catch (causa) {
       console.error(`No se pudieron quitar las fotos viejas de la prenda ${id}`, causa);
     }
@@ -302,7 +306,7 @@ export function abrirCloset({
   ).run(DEMASIADOS_INTENTOS, duenoId, INTENTOS_MAXIMOS);
   const pendientes = db
     .prepare(
-      "SELECT id, estado FROM prendas WHERE dueno_id = ? AND subiendo = 0 AND (estado = 'procesando' OR por_etiquetar <> 0) ORDER BY creada_en",
+      `SELECT id, estado FROM prendas WHERE ${VISIBLES} AND (estado = 'procesando' OR por_etiquetar <> 0) ORDER BY creada_en`,
     )
     .all(duenoId) as unknown as Pick<Fila, "id" | "estado">[];
   for (const { id, estado } of pendientes)
@@ -332,7 +336,7 @@ export function abrirCloset({
 
   const todas = () =>
     db
-      .prepare(`${PRENDAS} WHERE dueno_id = ? AND subiendo = 0 ORDER BY creada_en DESC, rowid DESC`)
+      .prepare(`${PRENDAS} WHERE ${VISIBLES} ORDER BY creada_en DESC, rowid DESC`)
       .all(duenoId) as unknown as Fila[];
 
   /** Si la prenda existe. Lanza `PrendaOcupada` si sus fotos ya están cambiando. */
@@ -355,10 +359,11 @@ export function abrirCloset({
           db.prepare(
             "INSERT INTO prendas (id, dueno_id, creada_en, estado, foto_original, subiendo) VALUES (?, ?, ?, 'procesando', ?, 1)",
           ).run(id, duenoId, new Date().toISOString(), archivo),
+        confirmar: () =>
+          db.prepare("UPDATE prendas SET subiendo = 0 WHERE id = ? AND dueno_id = ?").run(id, duenoId),
         ruta: id,
         olvidar: () => borrarFila(id),
       });
-      db.prepare("UPDATE prendas SET subiendo = 0 WHERE id = ? AND dueno_id = ?").run(id, duenoId);
       const creada = aPrenda(buscar(id)!);
       encolar(id);
       return creada;
