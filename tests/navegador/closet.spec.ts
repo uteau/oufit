@@ -441,6 +441,22 @@ test("reprocesar una prenda borrada en otro dispositivo lo dice y la quita de la
   expect(new URL(page.url()).search).toBe("");
 });
 
+test("corregir una prenda borrada en otro dispositivo lo dice y la quita de la pantalla", async ({
+  page,
+  app,
+}) => {
+  const detalle = await abrirNueva(page, app.url, await foto(40, 30).toBuffer());
+  const id = new URL(page.url()).searchParams.get("prenda");
+  await page.request.delete(`${app.url}/api/prendas/${id}`);
+
+  await opcion(detalle, "Tipo", "Vestido").click();
+
+  await expect(detalle).toBeHidden();
+  await expect(page.getByText("No encontramos esa prenda.")).toBeVisible();
+  await expect(page.getByText("Tu clóset está vacío")).toBeVisible();
+  expect(new URL(page.url()).search).toBe("");
+});
+
 for (const [cuando, borradoResponde] of [
   ["después de borrar la prenda", "antes"],
   ["mientras se borra la prenda", "después"],
