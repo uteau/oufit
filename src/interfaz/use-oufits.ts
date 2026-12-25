@@ -1,23 +1,53 @@
 "use client";
 
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import type { OufitJson, OufitsJson } from "@/api/contrato";
 import { estaElOufitAbierto } from "./oufit-abierto";
 import { estadoDe, mensajeDe, pedirApi } from "./pedir-api";
 import { cerrarRecorte, estaElRecorteAbierto } from "./recorte-abierto";
+import { useConfirmado, type Rechazo } from "./use-confirmado";
 import { useConsultaPeriodica } from "./use-consulta-periodica";
 
 export type UsoDeOufits = ReturnType<typeof useOufits>;
+
+interface PeticionDeOufit {
+  ruta: string;
+  init: RequestInit;
+  /** Lo que encabeza el aviso si falla y el dueño ya cerró el oufit. */
+  queFallo: string;
+  /** Si no basta con cambiar el oufit por como quedó. */
+  aplicar?: (actuales: OufitsJson, nuevo: OufitJson) => OufitsJson;
+}
 
 /** El que no se ha guardado, si lo hay, y los guardados. */
 export const todosLosOufits = ({ sinGuardar, guardados }: OufitsJson): OufitJson[] =>
   sinGuardar ? [sinGuardar, ...guardados] : guardados;
 
+const OUFITS = {
+  ruta: "/api/oufits",
+  tiene: (actuales: OufitsJson, id: string) =>
+    todosLosOufits(actuales).some((oufit) => oufit.id === id),
+  sin: (actuales: OufitsJson, id: string): OufitsJson => ({
+    ...actuales,
+    sinGuardar: actuales.sinGuardar?.id === id ? null : actuales.sinGuardar,
+    guardados: actuales.guardados.filter((oufit) => oufit.id !== id),
+  }),
+};
+
+/** Cambia ese oufit por como quedó, esté guardado o no. */
+function conOufit(actuales: OufitsJson, nuevo: OufitJson): OufitsJson {
+  const poner = (oufit: OufitJson) => (oufit.id === nuevo.id ? nuevo : oufit);
+  return {
+    ...actuales,
+    sinGuardar: actuales.sinGuardar && poner(actuales.sinGuardar),
+    guardados: actuales.guardados.map(poner),
+  };
+}
+
 /** Los oufits, al día mientras `activa`: al entrar en la sección y mientras se recrea una inspo. */
 export function useOufits(activa: boolean) {
-  const [oufits, setOufits] = useState<OufitsJson | null>(null);
-  // Lo mismo, para leerlo tras una espera: `oufits` serían los de antes de esperar.
-  const ultimos = useRef<OufitsJson | null>(null);
+  const { confirmado: oufits, ultimo, cargar, actualizar, cambiar, borrar: quitar } =
+    useConfirmado<OufitsJson>(OUFITS);
   const [subiendo, setSubiendo] = useState(false);
   const [error, setError] = useState<string | null>(null);
   // Se ve junto al oufit: guardarlo, cambiarlo, descartarlo o borrarlo falló.
@@ -27,24 +57,6 @@ export function useOufits(activa: boolean) {
   const [guardando, setGuardando] = useState(false);
   // Solo se ve mientras no haya nada que mostrar.
   const [errorAlAbrir, setErrorAlAbrir] = useState<string | null>(null);
-  // Sube con cada consulta o cambio, para descartar respuestas que ya quedaron viejas.
-  const version = useRef(0);
-
-  const mostrar = useCallback((nuevos: OufitsJson | null) => {
-    ultimos.current = nuevos;
-    setOufits(nuevos);
-  }, []);
-
-  function actualizar(cambiar: (actuales: OufitsJson) => OufitsJson) {
-    version.current++;
-    mostrar(ultimos.current && cambiar(ultimos.current));
-  }
-
-  const cargar = useCallback(async () => {
-    const versionPedida = ++version.current;
-    const lista = await pedirApi<OufitsJson>("/api/oufits", { cache: "no-store" });
-    if (versionPedida === version.current) mostrar(lista);
-  }, [mostrar]);
 
   const abrir = useCallback(
     () => cargar().catch((causa) => setErrorAlAbrir(mensajeDe(causa))),
@@ -67,26 +79,26 @@ export function useOufits(activa: boolean) {
   async function recrear(inspo: File, descartar: string | null): Promise<string | null> {
     olvidarFallos();
     setSubiendo(true);
-    try {
-      const cuerpo = new FormData();
-      cuerpo.set("foto", inspo);
-      const nuevo = await pedirApi<OufitJson>(
-        `/api/oufits${descartar ? `?descartar=${descartar}` : ""}`,
-        { method: "POST", body: cuerpo },
-      );
-      actualizar((actuales) => ({ ...actuales, sinGuardar: nuevo }));
+    const cuerpo = new FormData();
+    cuerpo.set("foto", inspo);
+    const { rechazo } = await cambiar(
+      null,
+      () =>
+        pedirApi<OufitJson>(`/api/oufits${descartar ? `?descartar=${descartar}` : ""}`, {
+          method: "POST",
+          body: cuerpo,
+        }),
+      (actuales, nuevo) => ({ ...actuales, sinGuardar: nuevo }),
+    );
+    setSubiendo(false);
+    if (!rechazo) {
       if (estaElRecorteAbierto()) cerrarRecorte();
-    } catch (causa) {
-      if (estadoDe(causa) === 409) {
-        await cargar().catch(() => {});
-        const hay = ultimos.current?.sinGuardar;
-        // Si el dueño ya cerró el recorte, no hay inspo por la que preguntar.
-        if (hay && estaElRecorteAbierto()) return hay.id;
-      }
-      setError(mensajeDe(causa));
-    } finally {
-      setSubiendo(false);
+      return null;
     }
+    const hay = ultimo()?.sinGuardar;
+    // Si el dueño ya cerró el recorte, no hay inspo por la que preguntar.
+    if (estadoDe(rechazo.causa) === 409 && hay && estaElRecorteAbierto()) return hay.id;
+    setError(mensajeDe(rechazo.causa));
     return null;
   }
 
@@ -95,128 +107,86 @@ export function useOufits(activa: boolean) {
     setErrorDeOufit(null);
   }
 
-  const sinEl = (id: string) => (actuales: OufitsJson) => ({
-    ...actuales,
-    sinGuardar: actuales.sinGuardar?.id === id ? null : actuales.sinGuardar,
-    guardados: actuales.guardados.filter((oufit) => oufit.id !== id),
-  });
-
-  /** Dice si se pudo. */
-  async function guardar(id: string): Promise<boolean> {
+  /** Guarda el oufit o un cambio en él. Dice si se pudo. */
+  async function cambiarOufit(
+    id: string,
+    { ruta, init, queFallo, aplicar = conOufit }: PeticionDeOufit,
+  ): Promise<boolean> {
     olvidarFallos();
     setGuardando(true);
-    try {
-      const guardado = await pedirApi<OufitJson>(`/api/oufits/${id}/guardado`, { method: "PUT" });
-      actualizar((actuales) => {
-        const otros = sinEl(id)(actuales);
-        return { ...otros, guardados: [guardado, ...otros.guardados] };
-      });
-      return true;
-    } catch (causa) {
-      await mostrarFallo(id, "No pudimos guardar el oufit.", causa);
-      return false;
-    } finally {
-      setGuardando(false);
-    }
+    const { rechazo } = await cambiar(
+      id,
+      () => pedirApi<OufitJson>(`/api/oufits/${id}/${ruta}`, init),
+      aplicar,
+    );
+    if (rechazo) avisarDelFallo(id, queFallo, rechazo);
+    setGuardando(false);
+    return rechazo === null;
   }
 
-  /** Cambia ese oufit por como quedó, esté guardado o no. */
-  function actualizarOufit(nuevo: OufitJson) {
-    const poner = (oufit: OufitJson) => (oufit.id === nuevo.id ? nuevo : oufit);
-    actualizar((actuales) => ({
-      ...actuales,
-      sinGuardar: actuales.sinGuardar && poner(actuales.sinGuardar),
-      guardados: actuales.guardados.map(poner),
-    }));
-  }
+  const guardar = (id: string) =>
+    cambiarOufit(id, {
+      ruta: "guardado",
+      init: { method: "PUT" },
+      queFallo: "No pudimos guardar el oufit.",
+      aplicar: (actuales, guardado) => {
+        const otros = OUFITS.sin(actuales, id);
+        return { ...otros, guardados: [guardado, ...otros.guardados] };
+      },
+    });
 
   /** El fallo se ve junto al oufit o, si el dueño ya lo cerró, en la sección. */
-  function avisarDelFallo(id: string, queFallo: string, causa: unknown) {
+  function avisarDelFallo(id: string, queFallo: string, { motivo, causa }: Rechazo) {
+    if (motivo === "ya_no_estaba") return;
     const mensaje = mensajeDe(causa);
-    if (estaElOufitAbierto(id) || ultimos.current?.sinGuardar?.id === id)
+    if (motivo === "desaparecio") setError(mensaje);
+    else if (estaElOufitAbierto(id) || ultimo()?.sinGuardar?.id === id)
       setErrorDeOufit({ id, mensaje });
     else setError(`${queFallo} ${mensaje}`);
   }
 
-  /** Enseña por qué no se pudo cambiar el oufit y, si respondió la API, cómo está ahora. */
-  async function mostrarFallo(id: string, queFallo: string, causa: unknown) {
-    if (estadoDe(causa) === 404) {
-      // Se borró o se sustituyó en otro dispositivo: deja de verse aquí también.
-      actualizar(sinEl(id));
-      setError(mensajeDe(causa));
-    } else avisarDelFallo(id, queFallo, causa);
-    // La rechazó porque algo cambió en otra parte.
-    if (estadoDe(causa) !== null) await cargar().catch(() => {});
-  }
-
   /** Vuelve a leer la inspo que falló. */
-  async function recrearDeNuevo(id: string) {
-    olvidarFallos();
-    setGuardando(true);
-    try {
-      actualizarOufit(
-        await pedirApi<OufitJson>(`/api/oufits/${id}/reintento`, { method: "POST" }),
-      );
-    } catch (causa) {
-      await mostrarFallo(id, "No pudimos reintentar el oufit.", causa);
-    } finally {
-      setGuardando(false);
-    }
-  }
+  const recrearDeNuevo = (id: string) =>
+    cambiarOufit(id, {
+      ruta: "reintento",
+      init: { method: "POST" },
+      queFallo: "No pudimos reintentar el oufit.",
+    });
 
   /** Pone una prenda en una pieza o, con null, la quita. Dice si se pudo. */
-  async function cambiarPieza(id: string, posicion: number, prenda: string | null): Promise<boolean> {
-    olvidarFallos();
-    setGuardando(true);
-    try {
-      const cambiado = await pedirApi<OufitJson>(`/api/oufits/${id}/piezas/${posicion}`, {
+  const cambiarPieza = (id: string, posicion: number, prenda: string | null) =>
+    cambiarOufit(id, {
+      ruta: `piezas/${posicion}`,
+      init: {
         method: "PUT",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ prenda }),
-      });
-      actualizarOufit(cambiado);
-      return true;
-    } catch (causa) {
-      await mostrarFallo(id, "No pudimos cambiar el oufit.", causa);
-      return false;
-    } finally {
-      setGuardando(false);
-    }
-  }
+      },
+      queFallo: "No pudimos cambiar el oufit.",
+    });
 
   /** Dice si ya no hay nada sin guardar que perder. */
   async function descartar(id: string): Promise<boolean> {
     olvidarFallos();
-    try {
-      await pedirApi(`/api/oufits/${id}?solo=sin-guardar`, { method: "DELETE" });
-    } catch (causa) {
-      const estado = estadoDe(causa);
-      if (estado !== 404 && estado !== 409) {
-        avisarDelFallo(id, "No pudimos descartar el oufit.", causa);
-        return false;
-      }
-      // Otro dispositivo se adelantó: lo borró o, con un 409, lo guardó, y ahora está en la lista.
-      actualizar(sinEl(id));
-      void cargar().catch(() => {});
-      return true;
+    const { rechazo } = await quitar(id, () =>
+      pedirApi(`/api/oufits/${id}?solo=sin-guardar`, { method: "DELETE" }),
+    );
+    if (!rechazo) return true;
+    if (estadoDe(rechazo.causa) !== 409) {
+      avisarDelFallo(id, "No pudimos descartar el oufit.", rechazo);
+      return false;
     }
-    actualizar(sinEl(id));
+    // Otro dispositivo lo guardó. Si no se pudo consultar de nuevo, aquí aún figura sin guardar.
+    if (ultimo()?.sinGuardar?.id === id) actualizar((actuales) => OUFITS.sin(actuales, id));
     return true;
   }
 
   /** Borra uno guardado. Dice si ya no está. */
   async function borrar(id: string): Promise<boolean> {
     olvidarFallos();
-    try {
-      await pedirApi(`/api/oufits/${id}`, { method: "DELETE" });
-    } catch (causa) {
-      if (estadoDe(causa) !== 404) {
-        avisarDelFallo(id, "No pudimos borrar el oufit.", causa);
-        return false;
-      }
-    }
-    actualizar(sinEl(id));
-    return true;
+    const { rechazo } = await quitar(id, () => pedirApi(`/api/oufits/${id}`, { method: "DELETE" }));
+    if (rechazo) avisarDelFallo(id, "No pudimos borrar el oufit.", rechazo);
+    return rechazo === null;
   }
 
   function reintentar() {
