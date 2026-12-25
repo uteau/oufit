@@ -214,6 +214,7 @@ html:has(dialog[open]) { overflow: hidden; }
 .datos-detalle { padding: 20px var(--margen) 28px; }
 .datos-detalle .subida { margin-top: 6px; color: var(--tinta-suave); }
 .datos-detalle [role="status"], .datos-detalle .error { margin-top: 8px; }
+.guardar-antes { margin-bottom: 8px; }
 .pregunta { max-width: calc(1600px - 2 * var(--margen)); margin: 0 auto 10px; }
 
 /* El recorte: la foto entera, siempre a la vista, y encima el marco. */

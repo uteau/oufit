@@ -32,7 +32,7 @@ export interface OpcionesDeGemini {
  */
 export class FalloDeGemini extends Error {
   override name = "FalloDeGemini";
-  /** `sinServicio`: por el límite de uso o por la key, así que otra petición fallaría igual. */
+  /** `sinServicio`: por el límite de uso, la key o el saldo, así que otra petición fallaría igual. */
   constructor(mensaje: string, readonly sinServicio = false) {
     super(mensaje);
   }
@@ -149,6 +149,7 @@ function explicar(estado: number, datos: unknown): FalloDeGemini {
   if (estado === 402)
     return new FalloDeGemini(
       "Gemini pide saldo (402): el proyecto de la key tiene facturación. Usa una key de un proyecto sin ella.",
+      true,
     );
   if (estado === 429)
     return new FalloDeGemini(

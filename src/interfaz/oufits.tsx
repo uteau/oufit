@@ -1,7 +1,7 @@
 "use client";
 
 import { useSearchParams } from "next/navigation";
-import { useEffect, useId, useRef, useState, type MouseEvent, type RefObject } from "react";
+import { useEffect, useLayoutEffect, useId, useRef, useState, type MouseEvent, type RefObject } from "react";
 import {
   MENSAJE_FORMATO, MENSAJE_PESO, PESO_MAXIMO, type OufitJson, type OufitsJson, type PiezaJson,
 } from "@/api/contrato";
@@ -81,7 +81,8 @@ export function SeccionOufits({ oufits: uso, descarte }: PropsSeccion) {
 
   function elegir(foto: File) {
     if (foto.size > PESO_MAXIMO) return rechazar(MENSAJE_PESO);
-    avisar(null);
+    // Un fallo anterior no es de esta inspo.
+    uso.olvidarFallos();
     recorte.abrir(foto);
   }
 
@@ -185,7 +186,7 @@ export function SeccionOufits({ oufits: uso, descarte }: PropsSeccion) {
           alNoAbrir={() => rechazar(MENSAJE_FORMATO)}
           alRecrear={descarte.recrear}
           subiendo={subiendo}
-          error={error}
+          error={error ?? (oufit ? fallo(oufit.id) : null)}
         />
       )}
       {descarte.preguntando && <PreguntaDeDescarte {...descarte} />}
@@ -327,8 +328,13 @@ function OufitGuardado({ oufit, error, reintento, alTocar, alBorrar }: PropsOufi
   );
 }
 
-function PreguntaDeDescarte({ porOtraInspo, descartando, confirmar, cancelar }: UsoDeDescarte) {
+function PreguntaDeDescarte({
+  porOtraInspo, sePuedeGuardar, ocupado, confirmar, guardarYRecrear, cancelar,
+}: UsoDeDescarte) {
   const dialogo = useDialogo(cancelar);
+  const botonCancelar = useRef<HTMLButtonElement>(null);
+  // Al abrirse, el diálogo enfoca su primer botón. Aquí un Enter de más no debe hacer nada.
+  useLayoutEffect(() => botonCancelar.current?.focus(), []);
   return (
     <dialog {...dialogo} className="hoja" aria-labelledby="pregunta-descartar">
       <div className="barra">
@@ -339,12 +345,25 @@ function PreguntaDeDescarte({ porOtraInspo, descartando, confirmar, cancelar }: 
           {porOtraInspo && "Tienes uno sin guardar, y recrear otra inspo lo sustituye. "}
           Se borra con su inspo. Tus prendas no se tocan.
         </p>
+        {/* Encima de los otros: si aparece al terminar de recrearse, no los mueve bajo el dedo. */}
+        {porOtraInspo && sePuedeGuardar && (
+          <div className="acciones guardar-antes">
+            <button
+              type="button"
+              className="boton principal"
+              disabled={ocupado}
+              onClick={() => void guardarYRecrear()}
+            >
+              Guardar y recrear
+            </button>
+          </div>
+        )}
         <div className="acciones">
           <button
+            ref={botonCancelar}
             type="button"
             className="boton"
-            autoFocus
-            disabled={descartando}
+            disabled={ocupado}
             onClick={cancelar}
           >
             Cancelar
@@ -352,7 +371,7 @@ function PreguntaDeDescarte({ porOtraInspo, descartando, confirmar, cancelar }: 
           <button
             type="button"
             className="boton peligro"
-            disabled={descartando}
+            disabled={ocupado}
             onClick={() => void confirmar()}
           >
             Sí, descartar

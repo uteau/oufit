@@ -195,6 +195,7 @@ test.each<[string, Respuesta]>([
   ["se alcanza el límite de uso", deError(429, "RESOURCE_EXHAUSTED")],
   ["la key no es válida", deError(400, "INVALID_ARGUMENT", "API_KEY_INVALID")],
   ["la key no tiene permiso", deError(403, "PERMISSION_DENIED")],
+  ["falta saldo", deError(402, "RESOURCE_EXHAUSTED")],
 ])("si %s, no se envían las fotos que faltan, y se puede repetir", async (_, fallo) => {
   const { api, ids, antes, recibidas, terminar } = await completarConGemini(fallo, conRespuesta(AHORA));
 

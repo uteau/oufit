@@ -248,6 +248,87 @@ test.describe("con key", () => {
     expect(subidas).toBe(2);
   });
 
+  test("al recrear otra inspo, se puede guardar el oufit anterior sin perder el recorte", async ({ page, app }) => {
+    await page.goto(`${app.url}/?seccion=oufits`);
+    await recrear(page);
+    const primero = await sinGuardar(page, app.url);
+    const guardados = async () =>
+      (await (await page.request.get(`${app.url}/api/oufits`)).json()).guardados.map(({ id }: { id: string }) => id);
+    const boton = recorte(page).getByRole("button", { name: "Recrear" });
+    const guardar = descarte(page).getByRole("button", { name: "Guardar y recrear" });
+    await elegir(page);
+    await boton.click();
+    await expect(descarte(page).getByRole("button", { name: "Cancelar" })).toBeFocused();
+    await expect(guardar).toBeInViewport({ ratio: 1 });
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(390);
+
+    // Si no se puede guardar, no se pierde nada: ni el oufit ni el recorte.
+    await page.route("**/guardado", (ruta) => ruta.abort());
+    await guardar.click();
+    await expect(descarte(page)).toBeHidden();
+    await expect(recorte(page).getByText("No pudimos conectar con oufit")).toBeInViewport();
+    expect(await sinGuardar(page, app.url)).toBe(primero);
+    await page.unroute("**/guardado");
+
+    // Si se cierra la pregunta mientras se guarda, la inspo no se envía.
+    const pausa = Promise.withResolvers<void>();
+    await page.route("**/guardado", async (ruta) => {
+      await pausa.promise;
+      await ruta.continue();
+    });
+    let subidas = 0;
+    page.on("request", (r) => {
+      if (r.method() === "POST") subidas++;
+    });
+    await boton.click();
+    await guardar.click();
+    await page.keyboard.press("Escape");
+    await expect(descarte(page)).toBeHidden();
+    const respuesta = page.waitForResponse("**/guardado");
+    pausa.resolve();
+    await respuesta;
+    await page.waitForTimeout(300);
+    expect(subidas).toBe(0);
+    await expect(boton).toBeVisible();
+    expect(await guardados()).toEqual([primero]);
+
+    // Ya no hay nada que perder: se recrea sin preguntar. Y con la siguiente, guardar y seguir.
+    await boton.click();
+    await expect(page.getByRole("heading", { name: "Tu inspo" })).toBeFocused();
+    await expect(page.getByText("piezas, con tu ropa")).toBeVisible();
+    const segundo = await sinGuardar(page, app.url);
+    await elegir(page);
+    await boton.click();
+    await guardar.click();
+    await expect(recorte(page)).toBeHidden();
+    await expect(page.getByRole("heading", { name: "Tu inspo" })).toBeFocused();
+    expect(await guardados()).toEqual([segundo, primero]);
+    expect([undefined, primero, segundo]).not.toContain(await sinGuardar(page, app.url));
+  });
+
+  test("al salir de la sección, o si el oufit no está listo, la pregunta no ofrece guardar", async ({ page, app }) => {
+    await page.goto(`${app.url}/?seccion=oufits`);
+    await recrear(page);
+    const guardar = descarte(page).getByRole("button", { name: "Guardar y recrear" });
+    await page.getByRole("button", { name: "Descartar" }).click();
+    await expect(descarte(page)).toBeVisible();
+    await expect(guardar).toHaveCount(0);
+    await descarte(page).getByRole("button", { name: "Cancelar" }).click();
+
+    await page.route("**/api/oufits", async (ruta) => {
+      const respuesta = await ruta.fetch();
+      const json = await respuesta.json();
+      json.sinGuardar = { ...json.sinGuardar, estado: "error", error: "Falló.", piezas: [] };
+      await ruta.fulfill({ response: respuesta, json });
+    });
+    await page.reload();
+    await expect(page.getByText("Falló.")).toBeVisible();
+    await elegir(page);
+    await recorte(page).getByRole("button", { name: "Recrear" }).click();
+    await expect(descarte(page)).toBeVisible();
+    await expect(guardar).toHaveCount(0);
+  });
+
   test("si el oufit sin guardar es de otro dispositivo, también pregunta antes, por el que haya en ese momento", async ({ page, app }) => {
     await page.goto(`${app.url}/?seccion=oufits`);
     await expect(page.getByRole("heading", { name: "Recrea una inspo" })).toBeVisible();

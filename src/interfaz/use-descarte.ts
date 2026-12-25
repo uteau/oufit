@@ -78,14 +78,28 @@ export function useDescarte(uso: UsoDeOufits, enOufits: boolean) {
     if (listo && pregunta.alSalir && estaEnOufits()) salirDeOufits();
   }
 
+  /** En vez de perderlo, lo guarda, y sigue con la otra inspo. */
+  async function guardarYRecrear() {
+    if (!pregunta?.inspo) return;
+    const guardado = await uso.guardar(pregunta.id);
+    // Mientras se guardaba, el dueño pudo cerrar la pregunta: entonces no se envía la inspo.
+    if (vigente.current !== pregunta) return;
+    // Si no se pudo guardar, el motivo se ve en el recorte, que sigue abierto.
+    poner(null);
+    if (guardado) await subir(pregunta.inspo, null);
+  }
+
   return {
     // Otro dispositivo pudo sustituirlo: la pregunta era por el que había.
     preguntando: pregunta !== null && pregunta.id === id,
     /** Si es porque otra inspo lo sustituiría. */
     porOtraInspo: pregunta?.inspo !== undefined,
-    descartando,
+    /** Aún se recrea o falló: no hay un oufit que guardar. */
+    sePuedeGuardar: uso.oufits?.sinGuardar?.estado === "listo",
+    ocupado: descartando || uso.guardando,
     preguntar: () => id && poner({ id }),
     confirmar,
+    guardarYRecrear,
     cancelar: () => poner(null),
     /** Va al clóset, si no hay nada que perder. */
     salir: () => (id ? poner({ id, alSalir: true }) : salirDeOufits()),

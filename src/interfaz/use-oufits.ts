@@ -67,7 +67,7 @@ export function useOufits(activa: boolean) {
    * para preguntar. Si falla, el recorte sigue abierto, con el aviso.
    */
   async function recrear(inspo: File, descartar: string | null): Promise<string | null> {
-    setError(null);
+    olvidarFallos();
     setSubiendo(true);
     try {
       const cuerpo = new FormData();
@@ -103,7 +103,8 @@ export function useOufits(activa: boolean) {
     guardados: actuales.guardados.filter((oufit) => oufit.id !== id),
   });
 
-  async function guardar(id: string) {
+  /** Dice si se pudo. */
+  async function guardar(id: string): Promise<boolean> {
     olvidarFallos();
     setGuardando(true);
     try {
@@ -112,8 +113,10 @@ export function useOufits(activa: boolean) {
         const otros = sinEl(id)(actuales);
         return { ...otros, guardados: [guardado, ...otros.guardados] };
       });
+      return true;
     } catch (causa) {
       await mostrarFallo(id, "No pudimos guardar el oufit.", causa);
+      return false;
     } finally {
       setGuardando(false);
     }
