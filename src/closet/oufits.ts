@@ -1,11 +1,10 @@
 import { randomUUID } from "node:crypto";
-import { mkdirSync, rmSync } from "node:fs";
-import { readFile, rm, writeFile } from "node:fs/promises";
-import { extname, join } from "node:path";
+import { join } from "node:path";
 import type { DatabaseSync } from "node:sqlite";
 import type { Prenda } from "./closet";
 import { FalloDelEstilista, type Estilista, type Vista } from "./estilista";
-import { reconocerFoto, type Foto, type FormatoDeFoto } from "./foto";
+import { reconocerFoto, type Foto } from "./foto";
+import { abrirFotos } from "./fotos-guardadas";
 import type { Impedimento } from "./gemini";
 import { leerVistas, ordenarPorParecido, seParece } from "./parecido";
 import { enTransaccion } from "./transaccion";
@@ -193,8 +192,7 @@ function crearTablas(db: DatabaseSync): void {
 export function crearOufits({
   db, carpeta, duenoId, estilista, prendas, cerrado,
 }: OpcionesOufits): Oufits {
-  const carpetaInspos = join(carpeta, "inspos");
-  mkdirSync(carpetaInspos, { recursive: true });
+  const inspos = abrirFotos(join(carpeta, "inspos"));
   crearTablas(db);
 
   const buscar = (id: string) =>
@@ -209,15 +207,7 @@ export function crearOufits({
   const borrarFila = (id: string) =>
     db.prepare("DELETE FROM oufits WHERE id = ? AND dueno_id = ?").run(id, duenoId);
 
-  // Primero el archivo, aquí y en `eliminar`: si algo falla, el oufit sigue ahí y se vuelve a
-  // intentar. Nunca queda una inspo que nadie recuerde.
-  for (const { id, inspo } of filasSinGuardar())
-    try {
-      rmSync(join(carpetaInspos, inspo), { force: true });
-      borrarFila(id);
-    } catch (causa) {
-      console.error(`No se pudo borrar el oufit sin guardar ${id}`, causa);
-    }
+  for (const { id, inspo } of filasSinGuardar()) inspos.borrarAlAbrir(inspo, () => borrarFila(id));
 
   // Una versión anterior reintentaba también los guardados, que ya estaban armados. Si se cerró a
   // medias, vuelven a como estaban.
@@ -225,10 +215,7 @@ export function crearOufits({
     "UPDATE oufits SET estado = 'listo' WHERE dueno_id = ? AND guardado = 1 AND estado = 'recreando'",
   ).run(duenoId);
 
-  const leerInspo = async ({ inspo }: Fila): Promise<Foto> => ({
-    bytes: new Uint8Array(await readFile(join(carpetaInspos, inspo))),
-    formato: extname(inspo).slice(1) as FormatoDeFoto,
-  });
+  const leerInspo = (id: string) => inspos.leer(() => buscar(id)?.inspo);
 
   function leerPiezas(id: string): Pieza[] {
     const filas = db
@@ -308,8 +295,8 @@ export function crearOufits({
 
   async function trabajar(id: string): Promise<void> {
     try {
-      const inspo = await leerInspo(buscar(id)!);
-      if (!sigue(id)) return;
+      const inspo = await leerInspo(id);
+      if (!inspo || !sigue(id)) return;
       const descritas = await describir(inspo);
       if (!sigue(id)) return;
       const vistas = leerVistas(descritas);
@@ -336,10 +323,7 @@ export function crearOufits({
     return cambio;
   }
 
-  async function eliminar({ id, inspo }: Fila): Promise<void> {
-    await rm(join(carpetaInspos, inspo), { force: true });
-    borrarFila(id);
-  }
+  const eliminar = ({ id, inspo }: Fila) => inspos.borrar(inspo, () => borrarFila(id));
 
   async function borrar(id: string): Promise<boolean> {
     const fila = buscar(id);
@@ -391,23 +375,22 @@ export function crearOufits({
     return aOufit(fila);
   }
 
-  async function crear({ bytes, formato }: Foto, descartar: string | null): Promise<Oufit> {
+  async function crear(foto: Foto, descartar: string | null): Promise<Oufit> {
     const porDescartar = filasSinGuardar();
     if (porDescartar.some((fila) => fila.id !== descartar)) throw new OufitPorDescartar();
     for (const fila of porDescartar) await eliminar(fila);
     const id = randomUUID();
-    const inspo = `${id}.${formato}`;
-    // La fila va antes que el archivo: si la app se cierra aquí, al abrirla se borran los dos.
-    db.prepare(
-      "INSERT INTO oufits (id, dueno_id, creado_en, estado, inspo) VALUES (?, ?, ?, 'recreando', ?)",
-    ).run(id, duenoId, new Date().toISOString(), inspo);
-    try {
-      await writeFile(join(carpetaInspos, inspo), bytes);
-    } catch (causa) {
-      await rm(join(carpetaInspos, inspo), { force: true });
-      borrarFila(id);
-      throw causa;
-    }
+    const inspo = `${id}.${foto.formato}`;
+    await inspos.guardarNueva({
+      archivo: inspo,
+      foto,
+      registrar: () =>
+        db.prepare(
+          "INSERT INTO oufits (id, dueno_id, creado_en, estado, inspo) VALUES (?, ?, ?, 'recreando', ?)",
+        ).run(id, duenoId, new Date().toISOString(), inspo),
+      ruta: inspo,
+      olvidar: () => borrarFila(id),
+    });
     const creado = aOufit(buscar(id)!);
     empezarATrabajar(id);
     return creado;
@@ -467,16 +450,6 @@ export function crearOufits({
         return borrar(id);
       }),
 
-    async inspo(id) {
-      const fila = buscar(id);
-      if (!fila) return null;
-      try {
-        return await leerInspo(fila);
-      } catch (causa) {
-        // Pudo borrarse justo antes de leerla.
-        if (buscar(id)) throw causa;
-        return null;
-      }
-    },
+    inspo: leerInspo,
   };
 }
