@@ -91,7 +91,7 @@ test("recortar con el ratón: solo se sube y se guarda lo de dentro, derecho y s
 
 test("sin ajustar nada, se envía la foto entera", async ({ page, app }) => {
   await abrirRecorte(page, app);
-  await expect(page.getByText(/se envían a Google.*caras fuera del recorte/)).toBeVisible();
+  await expect(page.getByText(/se envía a Google.*caras fuera del recorte/)).toBeVisible();
   const inspo = await recrear(page, app);
   const { width, height, exif } = await sharp(inspo).metadata();
   expect([width, height, exif]).toEqual([ANCHO, ALTO, undefined]);

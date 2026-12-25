@@ -46,16 +46,15 @@ Las prendas que ya tenías no se envían solas. Si a alguna le faltan etiquetas,
 
 En la sección "Oufits", elige la foto de un conjunto que te guste. Ajusta el marco para dejar solo lo que te interesa, o usa la foto entera, y pulsa "Recrear". El recorte se hace en tu celular: lo que queda fuera no sale de él. oufit te responde con las prendas de tu clóset que más se parecen, en qué se diferencian y qué te falta.
 
-**Cada vez que recreas una inspo se envían a Google:**
+**Cada vez que recreas una inspo, se envía a Google** recortada, reducida y sin los datos del celular, como el lugar donde se tomó. Si se ven caras dentro del marco, también se envían: mejor déjalas fuera. Las fotos de tus prendas no se envían: Gemini dice qué lleva la inspo, y oufit busca en tu clóset por sus etiquetas, en tu computadora.
 
-- La inspo recortada, reducida y sin los datos del celular, como el lugar donde se tomó. Si se ven caras dentro del marco, también se envían: mejor déjalas fuera.
-- Las fotos de catálogo de las prendas que podrían servir: hasta 6 por cada pieza del conjunto, también las que ya tenías guardadas.
+Es una sola petición, con la misma key, el mismo modelo y las mismas condiciones que las sugerencias de etiquetas: con el plan gratuito, Google puede usar la inspo para mejorar sus productos y puede verla una persona. Si falta la key, o la key o el modelo no sirven, esta sección dice cuál es la causa y lo demás funciona igual.
 
-Son como máximo dos peticiones, con la misma key, el mismo modelo y las mismas condiciones que las sugerencias de etiquetas: con el plan gratuito, Google puede usar las fotos para mejorar sus productos y puede verlas una persona. Si falta la key, o la key o el modelo no sirven, esta sección dice cuál es la causa y lo demás funciona igual.
+Solo participan las prendas con foto de catálogo y tipo; el oufit dice cuántas quedaron fuera. Como se eligen por sus etiquetas, conviene que estén completas y correctas: a una prenda sin clase ni color no la propone, y sin la clase, un short puede ocupar el lugar de un pantalón del mismo color.
 
-Solo participan las prendas con foto de catálogo y tipo; el oufit dice cuántas quedaron fuera. Cuantas más etiquetas tengan, mejor sale: sin la clase, por ejemplo, un short puede ocupar el lugar de un pantalón.
+Una prenda con dibujo, como un gráfico o flores, solo se propone si la inspo lleva el mismo. Si no hay otra, queda un hueco, y puedes ponerla tú.
 
-Si Gemini falla, oufit dice por qué y ofrece "Reintentar", que usa la inspo ya recortada. Si alcanzó a leerla pero no a comparar las fotos, ves igual las prendas más parecidas por sus etiquetas, con el aviso "Elegidas sin comparar las fotos"; reintentar entonces gasta una sola petición y, si sale bien, sustituye también lo que cambiaste a mano, con una pregunta antes. oufit nunca reintenta por su cuenta.
+Si Gemini falla, oufit dice por qué y ofrece "Reintentar", que usa la inspo ya recortada y gasta otra petición. oufit nunca reintenta por su cuenta.
 
 Toca una prenda o un hueco para elegir otra del mismo tipo, o para quitar la que hay. No gasta cuota: las diferencias se calculan en tu computadora. En un oufit guardado, el cambio queda al momento. Si borras una prenda de tu clóset, sus oufits se conservan con un hueco en su lugar; antes de borrarla, la app dice en cuántos está.
 

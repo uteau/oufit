@@ -11,23 +11,9 @@ export interface Vista {
   estampado: ValorDe<"estampado"> | null;
 }
 
-export interface Comparacion {
-  inspo: Foto;
-  /** Con los identificadores de las prendas que se ofrecen para cada pieza, al menos una. */
-  piezas: { vista: Vista; candidatas: string[] }[];
-  /** La foto de catálogo de cada prenda ofrecida, por su identificador. */
-  fotos: Map<string, Foto>;
-}
-
-/** `pieza` es su posición en `Comparacion.piezas`; `prenda`, una de sus candidatas o null. */
-export interface Eleccion {
-  pieza: number;
-  prenda: string | null;
-}
-
 /**
- * Elige prendas para recrear una inspo. Sus respuestas no son de fiar: el clóset descarta lo que
- * no esté en las listas o no se haya ofrecido. Debe responder en un tiempo acotado, y lanza
+ * Mira una inspo y dice qué piezas lleva. Sus respuestas no son de fiar: el clóset descarta lo que
+ * no esté en las listas. Debe responder en un tiempo acotado, y lanza
  * `FalloDelEstilista` cuando puede explicarle el problema al dueño. Sus errores no llevan secretos.
  */
 export interface Estilista {
@@ -35,7 +21,6 @@ export interface Estilista {
   impedimento: Impedimento | null;
   /** Las piezas que se ven en la inspo. */
   describir(inspo: Foto): Promise<Sugerencias[]>;
-  comparar(comparacion: Comparacion): Promise<Eleccion[]>;
 }
 
 /** Su mensaje está en español y se le muestra al dueño tal cual. */
@@ -49,5 +34,4 @@ const noDisponible = async () => {
 export const estilistaVacio: Estilista = {
   impedimento: "sin_key",
   describir: noDisponible,
-  comparar: noDisponible,
 };

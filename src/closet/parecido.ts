@@ -37,32 +37,34 @@ export const puedeOcupar = ({ tipo, clase }: Vista, etiquetas: Etiquetas) =>
   etiquetas.tipo?.valor === tipo &&
   (!clase || !etiquetas.clase || sonEquivalentes(clase, etiquetas.clase.valor));
 
+/** Un dibujo cambia el conjunto: solo vale si la pieza lleva el mismo. Una prenda lisa sirve siempre. */
+const sirveElDibujo = ({ estampado }: Vista, { estampado: suyo }: Etiquetas) =>
+  !estampado || !suyo || suyo.valor === "liso" || suyo.valor === estampado;
+
 /**
- * Si coincide en clase, también con una equivalente, o en color. Es lo que se exige sin comparar
- * las fotos: solo cuenta lo que se sabe de las dos partes.
+ * Si se puede proponer: coincide en clase, también con una equivalente, o en color, y no trae un
+ * dibujo que la pieza no lleva. Solo cuenta lo que se sabe de las dos partes.
  */
 export const seParece = (vista: Vista, etiquetas: Etiquetas) =>
   puedeOcupar(vista, etiquetas) &&
+  sirveElDibujo(vista, etiquetas) &&
   ((vista.clase !== null && etiquetas.clase !== null) ||
     (vista.color !== null && etiquetas.color?.valor === vista.color));
 
-/** Cada foto que se envía tarda y gasta cuota. */
-const MAXIMO_DE_CANDIDATAS = 6;
-
-/** Las prendas que más se parecen a la pieza por sus etiquetas, de más a menos. */
-export function buscarCandidatas<P extends { etiquetas: Etiquetas }>(vista: Vista, prendas: P[]): P[] {
-  const distancia = ({ etiquetas: { clase, color, estampado } }: P) => [
+/** Las prendas que pueden ocupar la pieza, de la más parecida por sus etiquetas a la menos. */
+export function ordenarPorParecido<P extends { etiquetas: Etiquetas }>(vista: Vista, prendas: P[]): P[] {
+  const distancia = ({ clase, color, estampado }: Etiquetas) => [
     // Las que no tienen clase van después de todas las que coinciden, aunque sean equivalentes.
     vista.clase !== null && !clase,
     vista.color !== null && color?.valor !== vista.color,
     vista.estampado !== null && estampado?.valor !== vista.estampado,
     vista.clase !== null && clase?.valor !== vista.clase,
   ];
-  // Cada razón pesa más que todas las siguientes juntas.
-  const puntos = (prenda: P) =>
-    distancia(prenda).reduce((suma, difiere) => suma * 2 + Number(difiere), 0);
+  // Las que no se pueden proponer van al final. Cada razón pesa más que todas las siguientes juntas.
+  const puntos = ({ etiquetas }: P) =>
+    [!seParece(vista, etiquetas), ...distancia(etiquetas)]
+      .reduce((suma, difiere) => suma * 2 + Number(difiere), 0);
   return prendas
     .filter(({ etiquetas }) => puedeOcupar(vista, etiquetas))
-    .toSorted((una, otra) => puntos(una) - puntos(otra))
-    .slice(0, MAXIMO_DE_CANDIDATAS);
+    .toSorted((una, otra) => puntos(una) - puntos(otra));
 }

@@ -34,7 +34,7 @@ const noEsta = async (api: Api, { id, inspo }: OufitJson) => {
 
 test("borrar un oufit guardado borra su inspo y no toca las prendas ni los demás", async () => {
   const { api, carpeta } = await levantarApi({ estilista: estilistaQueVe([BLAZER]).estilista });
-  await prendaCon(api, { tipo: "abrigo" });
+  await prendaCon(api, { tipo: "abrigo", clase: "blazer" });
   const queda = await recrearYGuardar(api);
   const borrado = await recrearYGuardar(api);
   const prendas = await listar(api);
@@ -50,7 +50,7 @@ test("borrar un oufit guardado borra su inspo y no toca las prendas ni los demá
 
 test("descartar borra el oufit y su inspo, también a media recreación", async () => {
   const pausa = Promise.withResolvers<void>();
-  const { estilista, comparaciones } = estilistaQueVe([BLAZER]);
+  const { estilista } = estilistaQueVe([BLAZER]);
   let pausado = false;
   const { api, carpeta } = await levantarApi({
     estilista: {
@@ -70,7 +70,6 @@ test("descartar borra el oufit y su inspo, también a media recreación", async 
   await new Promise((r) => setTimeout(r, 50));
 
   await noEsta(api, aMedias);
-  expect(comparaciones).toHaveLength(1);
   expect(await verOufits(api)).toMatchObject({ sinGuardar: null, guardados: [] });
   expect(await inspos(carpeta)).toEqual([]);
 });
@@ -148,7 +147,7 @@ test("los guardados siguen al reiniciar la app, también sin key, con su inspo, 
 
 test("si cambia la foto de una prenda, el oufit guardado muestra la nueva", async () => {
   const { api } = await levantarApi({ estilista: estilistaQueVe([BLAZER]).estilista });
-  const id = await prendaCon(api, { tipo: "abrigo" });
+  const id = await prendaCon(api, { tipo: "abrigo", clase: "blazer" });
   const oufit = await recrearYGuardar(api);
   const nueva = await fotoWebp();
 

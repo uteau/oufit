@@ -51,11 +51,6 @@ export interface OufitJson {
   estado: EstadoDeOufit;
   /** Mensaje para mostrar tal cual si el estado es `error`; si no, null. */
   error: string | null;
-  /**
-   * Si las prendas se eligieron por sus etiquetas, sin comparar las fotos: el motivo, para mostrar
-   * tal cual. Null si se compararon, y mientras no esté `listo`.
-   */
-  sinComparar: string | null;
   guardado: boolean;
   inspo: string;
   /** La misma inspo, ligera: para la lista de guardados. */

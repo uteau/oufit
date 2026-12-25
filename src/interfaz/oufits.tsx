@@ -1,7 +1,7 @@
 "use client";
 
 import { useSearchParams } from "next/navigation";
-import { useEffect, useLayoutEffect, useId, useRef, useState, type MouseEvent, type RefObject } from "react";
+import { useEffect, useLayoutEffect, useId, useRef, type MouseEvent, type RefObject } from "react";
 import {
   MENSAJE_FORMATO, MENSAJE_PESO, PESO_MAXIMO, type OufitJson, type OufitsJson, type PiezaJson,
 } from "@/api/contrato";
@@ -63,7 +63,7 @@ export function SeccionOufits({ oufits: uso, descarte }: PropsSeccion) {
     sePuedeRecrear
       ? {
           ocupado: uso.guardando,
-          alReintentar: (sustituir: boolean) => void uso.recrearDeNuevo(oufitId, sustituir),
+          alReintentar: () => void uso.recrearDeNuevo(oufitId),
         }
       : null;
 
@@ -195,7 +195,6 @@ export function SeccionOufits({ oufits: uso, descarte }: PropsSeccion) {
           key={abierto.id}
           oufit={abierto}
           error={fallo(abierto.id)}
-          reintento={reintento(abierto.id)}
           alTocar={(i) => abrirCambio(abierto.id, i)}
           alBorrar={() => uso.borrar(abierto.id)}
         />
@@ -294,19 +293,18 @@ function Guardados({ oufits, titulo, alAbrir }: PropsGuardados) {
 interface PropsOufitGuardado {
   oufit: OufitJson;
   error: string | null;
-  reintento: Reintento | null;
   alTocar: (posicion: number) => void;
   /** Dice si el oufit ya no está. */
   alBorrar: () => Promise<boolean>;
 }
 
-function OufitGuardado({ oufit, error, reintento, alTocar, alBorrar }: PropsOufitGuardado) {
+function OufitGuardado({ oufit, error, alTocar, alBorrar }: PropsOufitGuardado) {
   const dialogo = useDialogo(cerrarOufit);
   const titulo = useRef<HTMLHeadingElement>(null);
   return (
     <dialog {...dialogo} className="detalle" aria-label={`Oufit del ${diaDe(oufit.creadoEn)}`}>
       <div className="contenido-oufit">
-        <Oufit oufit={oufit} titulo={titulo} reintento={reintento} alTocar={alTocar} />
+        <Oufit oufit={oufit} titulo={titulo} reintento={null} alTocar={alTocar} />
       </div>
       <footer className="barra">
         <p role="alert" className="error">
@@ -394,21 +392,20 @@ function Impedimento({ titulo, texto }: NonNullable<OufitsJson["impedimento"]>) 
 interface Reintento {
   /** Si hay algo guardándose: se espera a que termine. */
   ocupado: boolean;
-  /** Con true, acepta perder las prendas elegidas a mano. */
-  alReintentar: (sustituir: boolean) => void;
+  alReintentar: () => void;
 }
 
 interface PropsOufit {
   oufit: OufitJson;
   titulo: RefObject<HTMLHeadingElement | null>;
-  /** Null si no se puede. */
+  /** Null si no se puede, o si ya se guardó: los guardados están terminados. */
   reintento: Reintento | null;
   /** Se tocó una pieza para cambiarla, por su lugar en el oufit. */
   alTocar: (posicion: number) => void;
 }
 
 function Oufit({ oufit, titulo, reintento, alTocar }: PropsOufit) {
-  const { estado, error, sinComparar, inspo, piezas } = oufit;
+  const { estado, error, inspo, piezas } = oufit;
   const idTitulo = useId();
   // Al reintentar, el botón que tenía el foco desaparece: pasa al título.
   const reintentando = useRef(false);
@@ -429,17 +426,21 @@ function Oufit({ oufit, titulo, reintento, alTocar }: PropsOufit) {
         )}
         {estado === "listo" && <p>{cuantasPiezas(oufit)}, con tu ropa</p>}
         {error && <p className="error">{error}</p>}
-        {sinComparar && <p className="sin-comparar">Elegidas sin comparar las fotos. {sinComparar}</p>}
       </div>
-      {reintento && (error || sinComparar) && (
-        <Reintentar
-          {...reintento}
-          hayCambios={oufit.cambiadoAMano}
-          alReintentar={(sustituir) => {
+      {reintento && error && (
+        // Con "disabled" perdería el foco al pulsarlo con el teclado.
+        <button
+          type="button"
+          className="boton reintentar"
+          aria-disabled={reintento.ocupado}
+          onClick={() => {
+            if (reintento.ocupado) return;
             reintentando.current = true;
-            reintento.alReintentar(sustituir);
+            reintento.alReintentar();
           }}
-        />
+        >
+          Reintentar
+        </button>
       )}
       <img className="inspo" src={inspo} alt="La inspo" />
       {estado === "listo" && (
@@ -452,57 +453,6 @@ function Oufit({ oufit, titulo, reintento, alTocar }: PropsOufit) {
       )}
       <Fuera {...oufit.fuera} />
     </article>
-  );
-}
-
-interface PropsReintentar extends Reintento {
-  hayCambios: boolean;
-}
-
-/** Repetir lo que falló, con una pregunta antes si se pierden prendas elegidas a mano. */
-function Reintentar({ ocupado, hayCambios, alReintentar }: PropsReintentar) {
-  const [paso, setPaso] = useState<"nada" | "confirmar" | "cancelado">("nada");
-  const pregunta = useId();
-
-  function reintentar(sustituir: boolean) {
-    // Si falla, vuelve a estar el botón, con el foco.
-    setPaso(sustituir ? "cancelado" : "nada");
-    alReintentar(sustituir);
-  }
-
-  if (paso !== "confirmar")
-    return (
-      // Con "disabled" perdería el foco al pulsarlo con el teclado.
-      <button
-        type="button"
-        className="boton reintentar"
-        autoFocus={paso === "cancelado"}
-        aria-disabled={ocupado}
-        onClick={
-          ocupado ? undefined : () => (hayCambios ? setPaso("confirmar") : reintentar(false))
-        }
-      >
-        Reintentar
-      </button>
-    );
-  return (
-    <div role="group" aria-labelledby={pregunta} className="reintentar">
-      <p id={pregunta}>Reintentar sustituye las prendas que cambiaste a mano.</p>
-      <div className="acciones">
-        {/* Tiene el foco: un doble toque o Enter no sustituye nada. */}
-        <button type="button" className="boton" autoFocus onClick={() => setPaso("cancelado")}>
-          Cancelar
-        </button>
-        <button
-          type="button"
-          className="boton principal"
-          aria-disabled={ocupado}
-          onClick={ocupado ? undefined : () => reintentar(true)}
-        >
-          Sí, reintentar
-        </button>
-      </div>
-    </div>
   );
 }
 

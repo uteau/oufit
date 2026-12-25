@@ -56,9 +56,7 @@ export function useOufits(activa: boolean) {
     if (activa) void abrir();
   }, [activa, abrir]);
 
-  // También uno guardado: se puede reintentar si no se compararon las fotos.
-  const recreando =
-    activa && oufits !== null && todosLosOufits(oufits).some(({ estado }) => estado === "recreando");
+  const recreando = activa && oufits?.sinGuardar?.estado === "recreando";
   useConsultaPeriodica(recreando, cargar);
 
   /**
@@ -151,16 +149,13 @@ export function useOufits(activa: boolean) {
     if (estadoDe(causa) !== null) await cargar().catch(() => {});
   }
 
-  /** Repite lo que falló. `sustituir` acepta perder las prendas elegidas a mano. */
-  async function recrearDeNuevo(id: string, sustituir: boolean) {
+  /** Vuelve a leer la inspo que falló. */
+  async function recrearDeNuevo(id: string) {
     olvidarFallos();
     setGuardando(true);
     try {
       actualizarOufit(
-        await pedirApi<OufitJson>(
-          `/api/oufits/${id}/reintento${sustituir ? "?sustituir=cambios" : ""}`,
-          { method: "POST" },
-        ),
+        await pedirApi<OufitJson>(`/api/oufits/${id}/reintento`, { method: "POST" }),
       );
     } catch (causa) {
       await mostrarFallo(id, "No pudimos reintentar el oufit.", causa);

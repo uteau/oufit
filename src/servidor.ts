@@ -49,28 +49,22 @@ function elegirEtiquetador(): Etiquetador {
 
 function elegirEstilista(): Estilista {
   // Para las pruebas de navegador: no llama a Google, y tarda para que se vea la espera. El
-  // inestable falla la primera vez que hace cada cosa.
+  // inestable falla la primera vez.
   const simulado = process.env.OUFIT_ESTILISTA;
   if (simulado === "simulado" || simulado === "simulado-inestable") {
-    const hechas = new Set<string>();
-    const fallarUnaVez = (cual: string, mensaje: string) => {
-      if (simulado !== "simulado-inestable" || hechas.has(cual)) return;
-      hechas.add(cual);
-      throw new FalloDelEstilista(mensaje);
-    };
+    let falla = simulado === "simulado-inestable";
     return {
       impedimento: null,
       async describir() {
         await new Promise((r) => setTimeout(r, 1500));
-        fallarUnaVez("describir", "Se alcanzó el límite de uso de Gemini (429).");
+        if (falla) {
+          falla = false;
+          throw new FalloDelEstilista("Se alcanzó el límite de uso de Gemini (429).");
+        }
         return [
           { tipo: "accesorio", clase: "jockey", color: "negro", estampado: "liso" },
           { tipo: "abrigo", clase: "blazer", color: "negro", estampado: "liso" },
         ];
-      },
-      async comparar({ piezas }) {
-        fallarUnaVez("comparar", "Gemini no está disponible en este momento (503). Prueba más tarde.");
-        return piezas.map(({ candidatas }, pieza) => ({ pieza, prenda: candidatas[0]! }));
       },
     };
   }

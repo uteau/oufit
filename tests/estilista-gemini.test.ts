@@ -3,7 +3,7 @@ import { expect, test } from "vitest";
 import { crearEstilistaDeGemini } from "@/closet/estilista-gemini";
 import type { OpcionesDeGemini } from "@/closet/gemini";
 import {
-  esperarOufit, fotoJpg, levantarApi, prendaCon, recrear, reintentar, subirInspo, verOufits, type OufitJson,
+  esperarOufit, fotoJpg, levantarApi, prendaCon, recrear, subirInspo, verOufits, type OufitJson,
 } from "./ayudas";
 import { conRespuesta, geminiDeMentira, registrar, type Respuesta } from "./gemini-de-mentira";
 
@@ -16,7 +16,6 @@ const VISTAS = conRespuesta({
     { tipo: "superior", clase: "polera", color: "blanco", estampado: "liso" },
   ],
 });
-const elecciones = (...lista: unknown[]) => conRespuesta({ elecciones: lista });
 
 /** La API con ese Gemini y tres prendas; ninguna sirve de jockey. */
 async function conPrendas(opciones: OpcionesDeGemini) {
@@ -29,15 +28,9 @@ async function conPrendas(opciones: OpcionesDeGemini) {
   return { api, registro, jean, pantalon, short, polera };
 }
 
-test("recrear hace dos peticiones: una describe la inspo y otra la compara con las candidatas", async () => {
-  const { recibidas, direccion } = await geminiDeMentira(
-    VISTAS,
-    elecciones(
-      { pieza: 1, motivo: "Igual.", prenda: "P1" },
-      { pieza: 2, motivo: "Se usa igual.", prenda: "P3" },
-    ),
-  );
-  const { api, registro, jean, polera } = await conPrendas({ key: KEY, direccion });
+test("recrear hace una sola petición, con la inspo y sin fotos de las prendas", async () => {
+  const { recibidas, direccion } = await geminiDeMentira(VISTAS);
+  const { api, registro, pantalon, polera } = await conPrendas({ key: KEY, direccion });
   const inspo = new Uint8Array(
     await sharp({ create: { width: 1600, height: 1200, channels: 3, background: "#33a" } })
       .withMetadata({ orientation: 6 }).jpeg().toBuffer(),
@@ -48,54 +41,34 @@ test("recrear hace dos peticiones: una describe la inspo y otra la compara con l
 
   expect(oufit.piezas).toMatchObject([
     { prenda: { id: polera }, diferencia: null },
-    { prenda: { id: jean }, diferencia: "jean en vez de pantalón, azul en vez de negro" },
+    { prenda: { id: pantalon }, diferencia: null },
     { prenda: null, hueco: { texto: "Te falta un jockey negro" } },
   ]);
-  expect(recibidas).toHaveLength(2);
-  for (const { ruta, cabeceras } of recibidas) {
-    expect(ruta).toBe("/v1beta/models/gemini-3.5-flash-lite:generateContent");
-    expect(cabeceras["x-goog-api-key"]).toBe(KEY);
-  }
-  const [describir, comparar] = recibidas.map(({ cuerpo }) => cuerpo);
+  expect(recibidas).toHaveLength(1);
+  const [{ ruta, cabeceras, cuerpo }] = recibidas as [(typeof recibidas)[number]];
+  expect(ruta).toBe("/v1beta/models/gemini-3.5-flash-lite:generateContent");
+  expect(cabeceras["x-goog-api-key"]).toBe(KEY);
 
   // La inspo va derecha, reducida y sin los datos que añade el celular.
-  const partes = describir.contents[0].parts;
+  const partes = cuerpo.contents[0].parts;
   expect(partes).toHaveLength(2);
   const { format, width, height, exif } = await sharp(Buffer.from(partes[0].inlineData.data, "base64")).metadata();
   expect({ format, width, height, exif }).toEqual({ format: "jpeg", width: 768, height: 1024, exif: undefined });
   expect(partes[1].text).toContain("solo la que más destaca");
 
-  // Las fotos: la inspo y las tres candidatas. El short no se ofrece para un pantalón.
-  const enviadas = comparar.contents[0].parts;
-  expect(enviadas.filter((parte: any) => parte.inlineData)).toHaveLength(4);
-  const texto: string = enviadas.at(-1).text;
-  expect(texto).toContain("Pieza 1: polera, blanco, liso. Puedes usar: P1.");
-  expect(texto).toContain("Pieza 2: pantalón, negro, liso. Puedes usar: P2, P3.");
-  expect(texto).not.toContain("jockey");
-  const { schema } = comparar.generationConfig.responseFormat.text;
-  expect(schema.properties.elecciones.items.properties.prenda.enum).toEqual(["P1", "P2", "P3", "ninguna"]);
+  const { schema } = cuerpo.generationConfig.responseFormat.text;
+  expect(schema.properties.piezas.items.required).toEqual(["tipo", "clase", "color", "estampado"]);
 
   expect(JSON.stringify(oufit)).not.toContain(KEY);
   expect(registro()).toBe("");
 });
 
-test("si ninguna prenda sirve de candidata, solo se hace una petición", async () => {
-  const { recibidas, direccion } = await geminiDeMentira(
-    conRespuesta({ piezas: [{ tipo: "calzado", clase: "botas", color: "negro", estampado: "liso" }] }),
-  );
-  const { api } = await conPrendas({ key: KEY, direccion });
-  expect((await recrear(api)).piezas).toMatchObject([{ hueco: { texto: "Te faltan unas botas negras" } }]);
-  expect(recibidas).toHaveLength(1);
-});
-
-test("lo que Gemini responde mal queda como hueco", async () => {
+test("lo que Gemini responde mal se descarta, y lo demás se usa", async () => {
   const { direccion } = await geminiDeMentira(
-    VISTAS, elecciones(null, "P1", { pieza: 1, prenda: "P2" }, { pieza: 2, prenda: "ninguna" }),
+    conRespuesta({ piezas: [null, "polera", { tipo: "peluca" }, { tipo: "superior", clase: "polera" }] }),
   );
-  const { api } = await conPrendas({ key: KEY, direccion });
-  expect((await recrear(api)).piezas.map(({ hueco }) => hueco?.motivo)).toEqual(
-    ["sin_parecidas", "sin_parecidas", "sin_parecidas"],
-  );
+  const { api, polera } = await conPrendas({ key: KEY, direccion });
+  expect((await recrear(api)).piezas).toMatchObject([{ prenda: { id: polera } }]);
 });
 
 const deError = (estado: number, status: string, reason?: string): Respuesta => ({
@@ -122,37 +95,6 @@ test.each<[string, [Respuesta, ...Respuesta[]], RegExp]>([
   expect(recibidas).toHaveLength(respuestas.length);
   expect(registro()).toContain(oufit.id);
   expect(registro() + JSON.stringify(oufit)).not.toContain(KEY);
-});
-
-test.each<[string, Respuesta, RegExp]>([
-  ["key inválida", deError(403, "PERMISSION_DENIED"), /^Gemini no aceptó la key/],
-  ["límite de uso", deError(429, "RESOURCE_EXHAUSTED"), /^Se alcanzó el límite de uso/],
-  ["Google saturado", deError(503, "UNAVAILABLE"), /^Gemini no está disponible/],
-  ["silencio", {}, /tardó demasiado/],
-  ["respuesta sin elecciones", conRespuesta({}), /no se entiende/],
-])("%s al comparar: elige por etiquetas y dice por qué; reintentar no vuelve a describir", async (_, falla, motivo) => {
-  const { recibidas, direccion } = await geminiDeMentira(
-    VISTAS, falla, elecciones({ pieza: 2, motivo: "Igual.", prenda: "P2" }),
-  );
-  const { api, registro, polera, pantalon } = await conPrendas({ key: KEY, direccion, limiteMs: 200 });
-
-  const oufit = await recrear(api);
-
-  expect(oufit).toMatchObject({
-    estado: "listo", error: null,
-    piezas: [{ prenda: { id: polera } }, { prenda: { id: pantalon } }, { prenda: null }],
-  });
-  expect(oufit.sinComparar).toMatch(motivo);
-  expect(recibidas).toHaveLength(2);
-  expect(registro()).toContain(oufit.id);
-  expect(registro() + JSON.stringify(oufit)).not.toContain(KEY);
-
-  expect((await reintentar(api, oufit.id)).status).toBe(202);
-  expect(await esperarOufit(api, oufit.id)).toMatchObject({
-    sinComparar: null, piezas: [{ prenda: null }, { prenda: { id: pantalon } }, { prenda: null }],
-  });
-  expect(recibidas).toHaveLength(3);
-  expect(recibidas[2]!.cuerpo).toEqual(recibidas[1]!.cuerpo);
 });
 
 test.each<[string, OpcionesDeGemini, string, RegExp, RegExp]>([

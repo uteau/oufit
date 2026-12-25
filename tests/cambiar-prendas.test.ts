@@ -8,7 +8,7 @@ const BLAZER = { tipo: "abrigo", clase: "blazer", color: "negro", estampado: "li
 const GAFAS = { tipo: "accesorio", clase: "gafas", color: "negro", estampado: "liso" } as const;
 
 test("cambiar la prenda de una pieza recalcula la diferencia sin llamar a Gemini", async () => {
-  const { estilista, comparaciones } = estilistaQueVe([BLAZER]);
+  const { estilista, leidas } = estilistaQueVe([BLAZER]);
   const { api } = await levantarApi({ estilista });
   const parecida = await prendaCon(api, BLAZER);
   const otra = await prendaCon(api, { tipo: "abrigo", clase: "cortavientos", color: "verde" });
@@ -29,7 +29,7 @@ test("cambiar la prenda de una pieza recalcula la diferencia sin llamar a Gemini
     ],
   });
   expect(await verOufit(api, oufit.id)).toEqual(cambiado);
-  expect(comparaciones).toHaveLength(1);
+  expect(leidas).toHaveLength(1);
 
   await corregir(api, otra, { color: "negro" });
   expect((await verOufit(api, oufit.id)).piezas[0]!.diferencia).toBe("cortavientos en vez de blazer");
@@ -133,7 +133,7 @@ test("si después se corrige el tipo de una prenda, sigue en sus oufits", async 
 test("se ofrecen primero las candidatas y después el resto de ese tipo", async () => {
   const carpeta = await carpetaTemporal();
   await prendaCon((await levantarApi({ carpeta, duenoId: "ana" })).api, BLAZER);
-  const { estilista, comparaciones } = estilistaQueVe([BLAZER, GAFAS, { ...GAFAS, clase: "jockey" }]);
+  const { estilista, leidas } = estilistaQueVe([BLAZER, GAFAS, { ...GAFAS, clase: "jockey" }]);
   const { api } = await levantarApi({ carpeta, estilista });
   const impermeable = await prendaCon(api, { tipo: "abrigo", clase: "impermeable" });
   const chaqueta = await prendaCon(api, { tipo: "abrigo", clase: "chaqueta" });
@@ -159,7 +159,7 @@ test("se ofrecen primero las candidatas y después el resto de ese tipo", async 
   // La que ocupa la pieza sale; la que está en otra, no, porque no se puede repetir.
   expect(await opciones(1)).toEqual({ candidatas: [gafas], resto: [] });
   expect(await opciones(2)).toEqual({ candidatas: [], resto: [] });
-  expect(comparaciones).toHaveLength(1);
+  expect(leidas).toHaveLength(1);
 
   for (const [oufit, pieza] of [[id, 3], ["no-existe", 0]] as const)
     expect((await verOpciones(api, oufit, pieza)).status).toBe(404);

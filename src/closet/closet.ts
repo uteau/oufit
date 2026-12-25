@@ -467,7 +467,6 @@ export function abrirCloset({
     prendas: {
       listar: () => prendas.listar(),
       consultar: (id) => prendas.consultar(id),
-      fotoDeCatalogo: (id) => prendas.foto(id, "catalogo"),
     },
     cerrado: () => cerrado,
   });

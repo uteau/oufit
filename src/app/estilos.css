@@ -112,9 +112,7 @@ summary { width: fit-content; padding-block: 10px; cursor: pointer; }
 
 /* El resultado de recrear: la inspo arriba y las prendas debajo. */
 .oufit [role="status"], .oufit [role="status"] > p + p { margin-top: 8px; }
-.sin-comparar { max-width: 34rem; }
 .reintentar { margin-top: 12px; }
-.reintentar .acciones { grid-auto-columns: minmax(auto, max-content); justify-content: start; margin: 10px 0 0; }
 .inspo { display: block; width: 100%; max-height: 56dvh; margin-block: 16px; background: var(--fondo-foto); object-fit: contain; }
 .hueco .marco { border: 1px dashed var(--tinta-suave); background: none; }
 .fuera { max-width: 34rem; color: var(--tinta-suave); }

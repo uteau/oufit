@@ -115,9 +115,8 @@ export function Recorte({
           {subiendo && "Subiendo tu inspo…"}
         </p>
         <p className="nota aviso">
-          Lo que quede dentro del marco y fotos de tus prendas se envían a Google. Con el plan
-          gratuito, puede usarlas para mejorar sus productos y puede verlas una persona. Mejor deja
-          las caras fuera del recorte.
+          Lo que quede dentro del marco se envía a Google. Con el plan gratuito, puede usarlo para
+          mejorar sus productos y puede verlo una persona. Mejor deja las caras fuera del recorte.
         </p>
         <div className="acciones">
           <button type="button" className="boton" disabled={subiendo} onClick={cancelar}>

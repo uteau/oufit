@@ -4,10 +4,10 @@ import { readFile, rm, writeFile } from "node:fs/promises";
 import { extname, join } from "node:path";
 import type { DatabaseSync } from "node:sqlite";
 import type { Prenda } from "./closet";
-import { FalloDelEstilista, type Eleccion, type Estilista, type Vista } from "./estilista";
+import { FalloDelEstilista, type Estilista, type Vista } from "./estilista";
 import { reconocerFoto, type Foto, type FormatoDeFoto } from "./foto";
 import type { Impedimento } from "./gemini";
-import { buscarCandidatas, leerVistas, puedeOcupar, seParece } from "./parecido";
+import { leerVistas, ordenarPorParecido, seParece } from "./parecido";
 import { enTransaccion } from "./transaccion";
 
 export type EstadoDeOufit = "recreando" | "listo" | "error";
@@ -27,11 +27,6 @@ export interface Oufit {
   estado: EstadoDeOufit;
   /** Qué falló, en español. Solo existe en el estado `error`. */
   error: string | null;
-  /**
-   * Por qué no se pudieron comparar las fotos, en español: las prendas se eligieron por sus
-   * etiquetas. Null si se compararon, y mientras no esté `listo`.
-   */
-  sinComparar: string | null;
   /** Los que no, son temporales. */
   guardado: boolean;
   /** Vacías hasta que esté `listo`. Las principales primero y los accesorios al final. */
@@ -69,9 +64,6 @@ export class OufitGuardado extends Error {}
 /** Recrear otra inspo borraría un oufit sin guardar que el dueño no ha aceptado perder. */
 export class OufitPorDescartar extends Error {}
 
-/** Reintentar cambiaría prendas que el dueño eligió a mano, y no lo ha aceptado. */
-export class CambiosPorSustituir extends Error {}
-
 export interface Oufits {
   /** Por qué no se puede recrear, o null si se puede. */
   impedimento: Impedimento | null;
@@ -93,13 +85,10 @@ export interface Oufits {
    */
   guardar(id: string): Promise<Oufit | null>;
   /**
-   * Repite solo lo que falló, con la inspo guardada: leerla o comparar las fotos. Vuelve enseguida.
-   * Si ya se está haciendo, o no falló nada, no hace nada. Si vuelve a fallar al comparar, las
-   * prendas quedan como estaban. Devuelve null si no existe.
-   * Lanza `SinEstilista`, o `CambiosPorSustituir` si hay prendas elegidas a mano y no se
-   * acepta `sustituir`.
+   * Vuelve a leer la inspo guardada de un oufit en `error`. Vuelve enseguida. En otro estado no
+   * hace nada. Devuelve null si no existe. Lanza `SinEstilista`.
    */
-  reintentar(id: string, sustituir: boolean): Promise<Oufit | null>;
+  reintentar(id: string): Promise<Oufit | null>;
   /** Qué se puede poner en una pieza. Null si no existe el oufit o la pieza. */
   opciones(id: string, posicion: number): Opciones | null;
   /**
@@ -123,7 +112,6 @@ interface OpcionesOufits {
   prendas: {
     listar(): Prenda[];
     consultar(id: string): Prenda | null;
-    fotoDeCatalogo(id: string): Promise<Foto | null>;
   };
   /** Si el clóset se cerró: la base de datos ya no se puede usar. */
   cerrado: () => boolean;
@@ -134,7 +122,6 @@ interface Fila {
   creado_en: string;
   estado: EstadoDeOufit;
   error: string | null;
-  sin_comparar: string | null;
   inspo: string;
   guardado: 0 | 1;
   sin_foto: number;
@@ -146,7 +133,9 @@ type FilaDePieza = Vista & { posicion: number; prenda_id: string | null; hueco: 
 const SIN_ROPA =
   "No reconocimos ropa en esta foto. Prueba con otra foto o con otro recorte.";
 const FALLO_SIN_EXPLICAR = "No pudimos recrear esta inspo. Prueba de nuevo.";
-const FALLO_AL_COMPARAR = "Algo falló en oufit.";
+
+/** Cuántas se muestran como las más parecidas al cambiar una pieza. */
+const MAXIMO_DE_CANDIDATAS = 6;
 
 /** Para leer cada prenda con el número de oufits guardados en los que está. */
 export const COLUMNA_OUFITS = `(
@@ -166,8 +155,7 @@ function crearTablas(db: DatabaseSync): void {
       inspo TEXT NOT NULL,
       guardado INTEGER NOT NULL DEFAULT 0,
       sin_foto INTEGER NOT NULL DEFAULT 0,
-      sin_tipo INTEGER NOT NULL DEFAULT 0,
-      sin_comparar TEXT
+      sin_tipo INTEGER NOT NULL DEFAULT 0
     ) STRICT;
     CREATE INDEX IF NOT EXISTS oufits_por_dueno ON oufits (dueno_id, creado_en);
     -- Lo que se vio en la inspo y quién ocupa su lugar. Sin prenda y sin motivo del hueco,
@@ -196,18 +184,12 @@ function crearTablas(db: DatabaseSync): void {
     ) STRICT;
     CREATE INDEX IF NOT EXISTS piezas_por_prenda ON piezas (prenda_id);
   `);
-  // Los primeros oufits se crearon sin estas columnas.
-  const falta = (tabla: string, columna: string) =>
-    !db.prepare(`PRAGMA table_info(${tabla})`).all().some(({ name }) => name === columna);
-  if (falta("piezas", "a_mano"))
+  // Los primeros oufits se crearon sin esta columna.
+  if (!db.prepare("PRAGMA table_info(piezas)").all().some(({ name }) => name === "a_mano"))
     db.exec("ALTER TABLE piezas ADD COLUMN a_mano INTEGER NOT NULL DEFAULT 0");
-  if (falta("oufits", "sin_comparar")) db.exec("ALTER TABLE oufits ADD COLUMN sin_comparar TEXT");
 }
 
-/**
- * Los oufits de un dueño. Al crearlo se borran los que quedaron sin guardar, y los guardados que se
- * estaban reintentando vuelven a como estaban.
- */
+/** Los oufits de un dueño. Al crearlo se borran los que quedaron sin guardar. */
 export function crearOufits({
   db, carpeta, duenoId, estilista, prendas, cerrado,
 }: OpcionesOufits): Oufits {
@@ -237,7 +219,8 @@ export function crearOufits({
       console.error(`No se pudo borrar el oufit sin guardar ${id}`, causa);
     }
 
-  // Un oufit guardado ya estaba armado. No se retoma: eso gastaría cuota sin que nadie lo pida.
+  // Una versión anterior reintentaba también los guardados, que ya estaban armados. Si se cerró a
+  // medias, vuelven a como estaban.
   db.prepare(
     "UPDATE oufits SET estado = 'listo' WHERE dueno_id = ? AND guardado = 1 AND estado = 'recreando'",
   ).run(duenoId);
@@ -268,112 +251,51 @@ export function crearOufits({
     creadoEn: fila.creado_en,
     estado: fila.estado,
     error: fila.error,
-    sinComparar: fila.estado === "listo" ? fila.sin_comparar : null,
     guardado: fila.guardado === 1,
     piezas: fila.estado === "listo" ? leerPiezas(fila.id) : [],
     cambiadoAMano: cambiadoAMano(fila.id),
     fuera: { sinFoto: fila.sin_foto, sinTipo: fila.sin_tipo },
   });
 
-  /** Si aún tiene sentido seguir: mientras se esperaba, pudo empezar otra recreación. */
+  /** Si aún tiene sentido seguir: mientras se esperaba, pudo borrarse. */
   const sigue = (id: string) => !cerrado() && buscar(id)?.estado === "recreando";
 
   /**
-   * Guarda lo que se vio, como huecos, y las prendas que podrían ocupar cada lugar. Al reintentar,
-   * las piezas ya están: solo se vuelven a buscar las prendas, que pudieron cambiar.
+   * Pone en cada pieza la prenda que más se parece por sus etiquetas y no está en otra. Si ninguna
+   * se parece lo suficiente, queda un hueco.
    */
-  function guardarPiezas(id: string, vistas: Vista[]) {
+  function armar(id: string, vistas: Vista[]): void {
     const todas = prendas.listar();
     const conFoto = todas.filter(({ versiones }) => versiones.catalogo !== null);
     const participan = conFoto.filter(({ etiquetas }) => etiquetas.tipo !== null);
-    const piezas = vistas.map((vista, posicion) => ({
-      posicion,
-      vista,
-      candidatas: buscarCandidatas(vista, participan).map((prenda) => prenda.id),
-    }));
     const ponerPieza = db.prepare(
-      "INSERT INTO piezas (oufit_id, posicion, tipo, clase, color, estampado, hueco) VALUES (?, ?, ?, ?, ?, ?, 'sin_parecidas') ON CONFLICT DO NOTHING",
+      "INSERT INTO piezas (oufit_id, posicion, tipo, clase, color, estampado, prenda_id, hueco) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
     );
     const ponerCandidata = db.prepare(
       "INSERT INTO candidatas (oufit_id, posicion, orden, prenda_id) VALUES (?, ?, ?, ?)",
     );
+    const ocupadas = new Set<string>();
     enTransaccion(db, () => {
-      db.prepare("UPDATE oufits SET sin_foto = ?, sin_tipo = ? WHERE id = ?").run(
+      for (const [posicion, vista] of vistas.entries()) {
+        const ordenadas = ordenarPorParecido(vista, participan);
+        const elegida = ordenadas.find(
+          (prenda) => !ocupadas.has(prenda.id) && seParece(vista, prenda.etiquetas),
+        );
+        if (elegida) ocupadas.add(elegida.id);
+        ponerPieza.run(
+          id, posicion, vista.tipo, vista.clase, vista.color, vista.estampado,
+          elegida?.id ?? null, elegida ? null : "sin_parecidas",
+        );
+        for (const [orden, prenda] of ordenadas.slice(0, MAXIMO_DE_CANDIDATAS).entries())
+          ponerCandidata.run(id, posicion, orden, prenda.id);
+      }
+      db.prepare("UPDATE oufits SET estado = 'listo', sin_foto = ?, sin_tipo = ? WHERE id = ?").run(
         todas.length - conFoto.length,
         conFoto.length - participan.length,
         id,
       );
-      db.prepare("DELETE FROM candidatas WHERE oufit_id = ?").run(id);
-      for (const { posicion, vista, candidatas } of piezas) {
-        ponerPieza.run(id, posicion, vista.tipo, vista.clase, vista.color, vista.estampado);
-        for (const [orden, prenda] of candidatas.entries())
-          ponerCandidata.run(id, posicion, orden, prenda);
-      }
-    });
-    return piezas;
-  }
-
-  /** Las fotos de esas prendas. Falta la de una prenda que se borró o cambió mientras tanto. */
-  async function leerFotos(ids: Set<string>): Promise<Map<string, Foto>> {
-    const fotos = new Map<string, Foto>();
-    for (const id of ids) {
-      if (cerrado()) break;
-      try {
-        const foto = await prendas.fotoDeCatalogo(id);
-        if (foto) fotos.set(id, foto);
-      } catch (causa) {
-        console.error(`No se pudo leer la foto de la prenda ${id} para recrear una inspo`, causa);
-      }
-    }
-    return fotos;
-  }
-
-  /** Para cada pieza, la primera candidata que se parece lo suficiente y no está en otra. */
-  function elegirPorEtiquetas(piezas: OfrecidaAPieza[]): Eleccion[] {
-    const ocupadas = new Set<string>();
-    return piezas.map(({ vista, candidatas }, pieza) => {
-      // Pudo borrarse o corregirse mientras se intentaba comparar.
-      const prenda = candidatas.find((una) => {
-        const etiquetas = !ocupadas.has(una) && prendas.consultar(una)?.etiquetas;
-        return etiquetas && seParece(vista, etiquetas);
-      });
-      if (prenda) ocupadas.add(prenda);
-      return { pieza, prenda: prenda ?? null };
     });
   }
-
-  /**
-   * Pone cada prenda elegida en su lugar. Lo que no se ofreció, o ya está en otro, no vale.
-   * `sinComparar` es el motivo, si se eligieron por sus etiquetas.
-   */
-  function armar(
-    id: string, piezas: OfrecidaAPieza[], elecciones: Eleccion[], sinComparar: string | null,
-  ): void {
-    const ocupadas = new Set<string>();
-    const vaciar = db.prepare(
-      "UPDATE piezas SET prenda_id = NULL, hueco = 'sin_parecidas', a_mano = 0 WHERE oufit_id = ?",
-    );
-    const ocupar = db.prepare(
-      "UPDATE piezas SET prenda_id = ?, hueco = NULL WHERE oufit_id = ? AND posicion = ?",
-    );
-    enTransaccion(db, () => {
-      vaciar.run(id);
-      for (const [i, { posicion, vista, candidatas }] of piezas.entries()) {
-        const elegida = elecciones.find(({ pieza }) => pieza === i)?.prenda;
-        if (!elegida || !candidatas.includes(elegida) || ocupadas.has(elegida)) continue;
-        // El dueño pudo borrarla o corregirla mientras se comparaba.
-        const prenda = prendas.consultar(elegida);
-        if (prenda && !puedeOcupar(vista, prenda.etiquetas)) continue;
-        ocupadas.add(elegida);
-        ocupar.run(prenda && elegida, id, posicion);
-      }
-      terminarSinComparar(id, sinComparar);
-    });
-  }
-
-  /** Con null, sí se compararon las fotos. */
-  const terminarSinComparar = (id: string, motivo: string | null) =>
-    db.prepare("UPDATE oufits SET estado = 'listo', sin_comparar = ? WHERE id = ?").run(motivo, id);
 
   async function describir(inspo: Foto) {
     try {
@@ -384,47 +306,21 @@ export function crearOufits({
     }
   }
 
-  /** Los pasos que falten: lo que ya se vio en la inspo no se vuelve a pedir. */
   async function trabajar(id: string): Promise<void> {
-    const antes = buscar(id)!;
-    // Un oufit que ya estaba armado se conserva como estaba, salvo que ahora sí se compare.
-    const yaArmado = seArmoSinComparar(antes);
     try {
-      const inspo = await leerInspo(antes);
+      const inspo = await leerInspo(buscar(id)!);
       if (!sigue(id)) return;
-      let vistas = leerPiezas(id).map(({ vista }) => vista);
-      if (vistas.length === 0) {
-        const descritas = await describir(inspo);
-        if (!sigue(id)) return;
-        vistas = leerVistas(descritas);
-      }
+      const descritas = await describir(inspo);
+      if (!sigue(id)) return;
+      const vistas = leerVistas(descritas);
       if (vistas.length === 0) throw new FalloDelEstilista(SIN_ROPA);
-
-      const piezas = guardarPiezas(id, vistas);
-      const fotos = await leerFotos(new Set(piezas.flatMap(({ candidatas }) => candidatas)));
-      if (!sigue(id)) return;
-      const ofrecidas = piezas
-        .map((pieza) => ({ ...pieza, candidatas: pieza.candidatas.filter((una) => fotos.has(una)) }))
-        .filter(({ candidatas }) => candidatas.length > 0);
-      let elecciones: Eleccion[];
-      try {
-        elecciones =
-          ofrecidas.length === 0 ? [] : await estilista.comparar({ inspo, piezas: ofrecidas, fotos });
-      } catch (causa) {
-        if (yaArmado || !sigue(id)) throw causa;
-        console.error(`No se pudieron comparar las fotos del oufit ${id}`, causa);
-        armar(id, piezas, elegirPorEtiquetas(piezas), motivoDe(causa, FALLO_AL_COMPARAR));
-        return;
-      }
-      if (sigue(id)) armar(id, ofrecidas, elecciones, null);
+      armar(id, vistas);
     } catch (causa) {
       if (!sigue(id)) return;
       console.error(`No se pudo recrear el oufit ${id}`, causa);
-      if (yaArmado) terminarSinComparar(id, motivoDe(causa, FALLO_AL_COMPARAR));
-      else
-        db.prepare("UPDATE oufits SET estado = 'error', error = ? WHERE id = ?").run(
-          motivoDe(causa, FALLO_SIN_EXPLICAR), id,
-        );
+      // Solo el Estilista sabe explicar sus fallos.
+      const motivo = causa instanceof FalloDelEstilista ? causa.message : FALLO_SIN_EXPLICAR;
+      db.prepare("UPDATE oufits SET estado = 'error', error = ? WHERE id = ?").run(motivo, id);
     }
   }
 
@@ -517,13 +413,11 @@ export function crearOufits({
     return creado;
   }
 
-  function reintentar(id: string, sustituir: boolean): Oufit | null {
+  function reintentar(id: string): Oufit | null {
     const fila = buscar(id);
     if (!fila) return null;
-    const falto = fila.estado === "error" || (fila.estado === "listo" && seArmoSinComparar(fila));
-    if (!falto) return aOufit(fila);
+    if (fila.estado !== "error") return aOufit(fila);
     if (estilista.impedimento) throw new SinEstilista(estilista.impedimento);
-    if (!sustituir && cambiadoAMano(id)) throw new CambiosPorSustituir();
     db.prepare("UPDATE oufits SET estado = 'recreando', error = NULL WHERE id = ?").run(id);
     empezarATrabajar(id);
     return aOufit(buscar(id)!);
@@ -550,7 +444,7 @@ export function crearOufits({
 
     guardados: () => listar(1).map(aOufit),
 
-    reintentar: (id, sustituir) => enCola(() => reintentar(id, sustituir)),
+    reintentar: (id) => enCola(() => reintentar(id)),
 
     guardar: (id) =>
       enCola(() => {
@@ -586,19 +480,3 @@ export function crearOufits({
     },
   };
 }
-
-interface OfrecidaAPieza {
-  posicion: number;
-  vista: Vista;
-  candidatas: string[];
-}
-
-/**
- * Si ya tiene prendas, elegidas por sus etiquetas. Lo dice que haya un motivo guardado, que se
- * conserva mientras se reintenta.
- */
-const seArmoSinComparar = ({ sin_comparar }: Fila) => sin_comparar !== null;
-
-/** Lo que se le dice al dueño de un fallo. Solo el Estilista sabe explicar los suyos. */
-const motivoDe = (causa: unknown, siNoSeExplica: string) =>
-  causa instanceof FalloDelEstilista ? causa.message : siNoSeExplica;

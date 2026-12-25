@@ -9,6 +9,7 @@ import { abrirCloset, type Closet, type OpcionesCloset } from "@/closet/closet";
 import { estilistaVacio, type Estilista } from "@/closet/estilista";
 import { etiquetadorVacio } from "@/closet/etiquetador";
 import type { CambiosDeEtiquetas } from "@/closet/etiquetas";
+import type { Foto } from "@/closet/foto";
 import type { Fotografo } from "@/closet/fotografo";
 
 export type { OufitJson, PrendaJson };
@@ -157,21 +158,32 @@ export async function recrear(api: Api, descartar?: string): Promise<OufitJson> 
   return esperarOufit(api, id);
 }
 
-export type AComparar = Parameters<Estilista["comparar"]>[0];
-
-/** Ve esas piezas en cualquier inspo y, para cada una, elige según `elegir`: la primera ofrecida. */
-export function estilistaQueVe(
-  piezas: Awaited<ReturnType<Estilista["describir"]>>,
-  elegir: (comparacion: AComparar) => ReturnType<Estilista["comparar"]> = async ({ piezas: vistas }) =>
-    vistas.map(({ candidatas }, pieza) => ({ pieza, prenda: candidatas[0]! })),
-) {
-  const comparaciones: AComparar[] = [];
+/** Ve esas piezas en cualquier inspo. En `leidas` queda cada inspo que se le pidió leer. */
+export function estilistaQueVe(piezas: Awaited<ReturnType<Estilista["describir"]>>) {
+  const leidas: Foto[] = [];
   const estilista: Estilista = {
     impedimento: null,
-    describir: async () => piezas,
-    comparar: async (comparacion) => (comparaciones.push(comparacion), elegir(comparacion)),
+    describir: async (inspo) => (leidas.push(inspo), piezas),
   };
-  return { estilista, comparaciones };
+  return { estilista, leidas };
+}
+
+/** Como `estilistaQueVe`, pero se detiene al leer la inspo hasta que se le diga. */
+export function lecturaEnPausa(piezas: Awaited<ReturnType<Estilista["describir"]>>) {
+  const inicio = Promise.withResolvers<void>();
+  const pausa = Promise.withResolvers<void>();
+  const { estilista, leidas } = estilistaQueVe(piezas);
+  return {
+    estilista: {
+      ...estilista,
+      describir: async (inspo: Foto) => {
+        inicio.resolve();
+        await pausa.promise;
+        return estilista.describir(inspo);
+      },
+    },
+    leidas, inicio: inicio.promise, seguir: pausa.resolve,
+  };
 }
 
 /** Los archivos de inspos que hay en la computadora. */
@@ -187,9 +199,8 @@ export const borrarOufit = (api: Api, id: string) =>
 export const descartar = (api: Api, id: string) =>
   pedir(api, `/api/oufits/${id}?solo=sin-guardar`, { method: "DELETE" });
 
-/** `sustituir` acepta perder los cambios que hizo el dueño a mano. */
-export const reintentar = (api: Api, id: string, sustituir = false) =>
-  pedir(api, `/api/oufits/${id}/reintento${sustituir ? "?sustituir=cambios" : ""}`, { method: "POST" });
+export const reintentar = (api: Api, id: string) =>
+  pedir(api, `/api/oufits/${id}/reintento`, { method: "POST" });
 
 const ruta = (id: string, pieza: number) => `/api/oufits/${id}/piezas/${pieza}`;
 

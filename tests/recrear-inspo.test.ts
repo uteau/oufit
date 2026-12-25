@@ -1,11 +1,12 @@
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { expect, test, vi } from "vitest";
+import type { Api } from "@/api/api";
 import { FalloDelEstilista, type Estilista } from "@/closet/estilista";
 import type { CambiosDeEtiquetas } from "@/closet/etiquetas";
 import { FalloDelFotografo } from "@/closet/fotografo";
 import { borrar, carpetaTemporal, corregir, descartar, esperarOufit, esperarSugerencias, estilistaQueVe, fotoGif, fotoJpg, inspos,
-  levantarApi, listar, pedir, prendaCon, recrear, reemplazar, subir, subirInspo, verOufit, verOufits, type AComparar } from "./ayudas";
+  levantarApi, listar, pedir, prendaCon, recrear, subir, subirInspo, verOpciones, verOufit, verOufits, cambiarPieza, lecturaEnPausa, type PrendaJson } from "./ayudas";
 
 const BLAZER = { tipo: "abrigo", clase: "blazer", color: "negro", estampado: "liso" };
 
@@ -41,7 +42,12 @@ test("subir una inspo responde de inmediato y después entrega un oufit con pren
 });
 
 const POLERA = { tipo: "superior", clase: "polera", color: "blanco", estampado: "liso" };
-const ninguna: Estilista["comparar"] = async () => [];
+
+/** Las que se ofrecen como más parecidas para la primera pieza, en su orden. */
+async function masParecidas(api: Api, oufit: string): Promise<string[]> {
+  const { candidatas } = await (await verOpciones(api, oufit, 0)).json();
+  return candidatas.map(({ id }: PrendaJson) => id);
+}
 
 test.each<[string, string, string[], string[]]>([
   ["pantalón", "inferior", ["pantalón", "jean"], ["short", "falda", "calza"]],
@@ -55,21 +61,20 @@ test.each<[string, string, string[], string[]]>([
   ["polera", "superior", ["polera", "polo", "top"], ["camisa", "polerón"]],
   ["top", "superior", ["top", "polera"], ["polo"]],
 ])("para %s solo se ofrecen esa clase y sus equivalentes", async (clase, tipo, sirven, noSirven) => {
-  const { estilista, comparaciones } = estilistaQueVe([{ tipo, clase, color: "negro" }], ninguna);
+  const { estilista } = estilistaQueVe([{ tipo, clase, color: "negro" }]);
   const { api } = await levantarApi({ estilista });
   const ids = new Map<string, string>();
   for (const una of [...noSirven, ...sirven])
     ids.set(una, await prendaCon(api, { tipo, clase: una } as CambiosDeEtiquetas));
 
-  await recrear(api);
+  const { id, piezas } = await recrear(api);
 
-  expect(comparaciones[0]!.piezas[0]!.candidatas.toSorted()).toEqual(
-    sirven.map((una) => ids.get(una)!).toSorted(),
-  );
+  expect((await masParecidas(api, id)).toSorted()).toEqual(sirven.map((una) => ids.get(una)!).toSorted());
+  expect(piezas[0]!.prenda!.id).toBe(ids.get(clase));
 });
 
-test("se ofrecen hasta seis prendas: primero las que coinciden y al final las que no tienen clase", async () => {
-  const { estilista, comparaciones } = estilistaQueVe([POLERA], ninguna);
+test("se ofrecen hasta seis prendas, de la más parecida a la menos, y se elige la primera", async () => {
+  const { estilista } = estilistaQueVe([POLERA]);
   const { api } = await levantarApi({ estilista });
   const sinClase = await prendaCon(api, { tipo: "superior", color: "blanco", estampado: "liso" });
   const otraSinClase = await prendaCon(api, { tipo: "superior", color: "rojo" });
@@ -80,19 +85,19 @@ test("se ofrecen hasta seis prendas: primero las que coinciden y al final las qu
   const poloBlanco = await prendaCon(api, { tipo: "superior", clase: "polo", color: "blanco", estampado: "liso" });
   await prendaCon(api, { tipo: "inferior", color: "blanco" });
 
-  await recrear(api);
+  const { id, piezas } = await recrear(api);
 
-  const [{ piezas, fotos }] = comparaciones as [AComparar];
-  expect(piezas).toEqual([
-    { vista: POLERA, posicion: 0, candidatas: [blanca, poloBlanco, blancaDeRayas, roja, rojaDeRayas, sinClase] },
-  ]);
-  expect([...fotos.keys()]).not.toContain(otraSinClase);
+  // Al final, las que oufit no propone: solo las puede poner el dueño.
+  const esperadas = [blanca, poloBlanco, roja, sinClase, blancaDeRayas, rojaDeRayas];
+  expect(await masParecidas(api, id)).toEqual(esperadas);
+  expect(esperadas).not.toContain(otraSinClase);
+  expect(piezas[0]!.prenda!.id).toBe(blanca);
 });
 
 test("solo participan prendas con foto de catálogo y tipo, y se dice cuántas quedaron fuera", async () => {
   vi.spyOn(console, "error").mockImplementation(() => {});
   let fallar = false;
-  const { estilista, comparaciones } = estilistaQueVe([BLAZER]);
+  const { estilista } = estilistaQueVe([BLAZER]);
   const { api } = await levantarApi({
     estilista,
     fotografo: {
@@ -102,18 +107,18 @@ test("solo participan prendas con foto de catálogo y tipo, y se dice cuántas q
       },
     },
   });
-  const buena = await prendaCon(api, { tipo: "abrigo" });
+  const buena = await prendaCon(api, { tipo: "abrigo", clase: "chaqueta" });
   for (let i = 0; i < 2; i++)
     await esperarSugerencias(api, (await (await subir(api, await fotoJpg())).json()).id);
   fallar = true;
   const { id: sinFoto } = await (await subir(api, await fotoJpg())).json();
   await vi.waitFor(async () => expect((await listar(api))[0]!.estado).toBe("error"));
-  await corregir(api, sinFoto, { tipo: "abrigo" });
+  await corregir(api, sinFoto, { clase: "blazer", color: "negro" });
 
   const oufit = await recrear(api);
 
   expect(oufit.fuera).toEqual({ sinFoto: 1, sinTipo: 2 });
-  expect(comparaciones[0]!.piezas[0]!.candidatas).toEqual([buena]);
+  expect(oufit.piezas).toMatchObject([{ prenda: { id: buena } }]);
 });
 
 test("las piezas principales van primero y los accesorios al final", async () => {
@@ -125,28 +130,48 @@ test("las piezas principales van primero y los accesorios al final", async () =>
   ]);
 });
 
-test("una prenda no se repite, y no se acepta una que no se ofreció para esa pieza", async () => {
-  const ids: Record<string, string> = {};
-  const { estilista } = estilistaQueVe(
-    [POLERA, POLERA, { tipo: "inferior", clase: "pantalón" }, { tipo: "calzado", clase: "botas" }],
-    async () => [
-      { pieza: 0, prenda: ids.polera! },
-      { pieza: 1, prenda: ids.polera! },
-      { pieza: 2, prenda: ids.short! },
-      { pieza: 3, prenda: "inventada" },
-      { pieza: 9, prenda: ids.botas! },
-    ],
+test.each<[string, object, CambiosDeEtiquetas, boolean]>([
+  ["de la misma clase y otro color", BLAZER, { clase: "blazer", color: "verde" }, true],
+  ["de una clase equivalente y otro color", BLAZER, { clase: "chaqueta", color: "verde" }, true],
+  ["sin clase, del mismo color", BLAZER, { color: "negro" }, true],
+  ["sin clase y de otro color", BLAZER, { color: "verde" }, false],
+  ["sin clase ni color", BLAZER, {}, false],
+  ["del mismo color, si no se distinguió la clase", { tipo: "abrigo", color: "negro" }, { clase: "blazer", color: "negro" }, true],
+  ["de otro color, si no se distinguió la clase", { tipo: "abrigo", color: "negro" }, { clase: "blazer", color: "verde" }, false],
+  ["cualquiera, si solo se distinguió el tipo", { tipo: "abrigo" }, { clase: "blazer", color: "negro" }, false],
+  ["con dibujo, para una lisa", BLAZER, { clase: "blazer", color: "negro", estampado: "cuadros" }, false],
+  ["con otro dibujo", { ...BLAZER, estampado: "rayas" }, { clase: "blazer", color: "negro", estampado: "cuadros" }, false],
+  ["con el mismo dibujo", { ...BLAZER, estampado: "cuadros" }, { clase: "blazer", estampado: "cuadros" }, true],
+  ["lisa, para una con dibujo", { ...BLAZER, estampado: "gráfico o logo" }, { clase: "blazer", estampado: "liso" }, true],
+  ["con dibujo, si no se distinguió el de la inspo", { ...BLAZER, estampado: "desconocido" }, { clase: "blazer", estampado: "cuadros" }, true],
+])("una prenda %s se propone solo si se parece lo suficiente", async (_, vista, etiquetas, sePropone) => {
+  const { api } = await levantarApi({ estilista: estilistaQueVe([vista]).estilista });
+  const id = await prendaCon(api, { tipo: "abrigo", ...etiquetas });
+  const oufit = await recrear(api);
+  expect(oufit.piezas).toMatchObject(
+    sePropone
+      ? [{ prenda: { id }, hueco: null }]
+      : [{ prenda: null, hueco: { motivo: "sin_parecidas" } }],
   );
-  const { api } = await levantarApi({ estilista });
-  ids.polera = await prendaCon(api, { tipo: "superior", clase: "polera" });
-  ids.short = await prendaCon(api, { tipo: "inferior", clase: "short" });
-  await prendaCon(api, { tipo: "inferior", clase: "jean" });
-  ids.botas = await prendaCon(api, { tipo: "calzado", clase: "botas" });
+  // Si no la propone, el dueño igual la puede poner.
+  expect(await masParecidas(api, oufit.id)).toEqual([id]);
+});
 
-  const { estado, piezas } = await recrear(api);
+test("una lisa de otro color gana a muchas con dibujo del mismo color", async () => {
+  const { api } = await levantarApi({ estilista: estilistaQueVe([POLERA]).estilista });
+  const lisa = await prendaCon(api, { tipo: "superior", clase: "polera", color: "gris", estampado: "liso" });
+  for (let i = 0; i < 6; i++)
+    await prendaCon(api, { tipo: "superior", clase: "polera", color: "blanco", estampado: "gráfico o logo" });
+  expect((await recrear(api)).piezas).toMatchObject([{ prenda: { id: lisa } }]);
+});
 
-  expect(estado).toBe("listo");
-  expect(piezas.map(({ prenda }) => prenda?.id ?? null)).toEqual([ids.polera, null, null, null]);
+test("una prenda no se repite: la siguiente pieza se queda con la que sigue en parecido", async () => {
+  const { api } = await levantarApi({ estilista: estilistaQueVe([BLAZER, BLAZER, BLAZER]).estilista });
+  await prendaCon(api, { tipo: "abrigo", color: "verde" });
+  const verde = await prendaCon(api, { tipo: "abrigo", clase: "blazer", color: "verde" });
+  const negra = await prendaCon(api, { tipo: "abrigo", clase: "chaqueta", color: "negro" });
+  const { piezas } = await recrear(api);
+  expect(piezas.map(({ prenda }) => prenda?.id ?? null)).toEqual([negra, verde, null]);
 });
 
 test("de lo que se ve en la inspo solo se usa lo que está en las listas", async () => {
@@ -160,8 +185,8 @@ test("de lo que se ve en la inspo solo se usa lo que está en las listas", async
   ]);
 });
 
-test("sin candidatas, también con el clóset vacío, no se comparan fotos y todo son huecos", async () => {
-  const { estilista, comparaciones } = estilistaQueVe([
+test("sin candidatas, también con el clóset vacío, todo son huecos", async () => {
+  const { estilista } = estilistaQueVe([
     { ...BLAZER, color: "gris" },
     { tipo: "superior", clase: "camisa", color: "blanco", estampado: "rayas" },
     { tipo: "calzado", clase: "zapatos", color: "marrón" },
@@ -186,7 +211,6 @@ test("sin candidatas, también con el clóset vacío, no se comparan fotos y tod
       "Te faltan unas gafas rosa con estampado",
     ]);
   }
-  expect(comparaciones).toEqual([]);
 });
 
 test.each<[string, CambiosDeEtiquetas, string | null]>([
@@ -201,7 +225,9 @@ test.each<[string, CambiosDeEtiquetas, string | null]>([
   const id = await prendaCon(api, { tipo: "abrigo", ...etiquetas });
 
   const oufit = await recrear(api);
-  expect(oufit.piezas[0]).toMatchObject({ prenda: { id }, diferencia });
+  // Hay algunas que oufit no propone, pero el dueño las puede poner.
+  await cambiarPieza(api, oufit.id, 0, id);
+  expect((await verOufit(api, oufit.id)).piezas[0]).toMatchObject({ prenda: { id }, diferencia });
 
   await corregir(api, id, { clase: "chaqueta", color: "negro", estampado: "liso" });
   expect((await verOufit(api, oufit.id)).piezas[0]!.diferencia).toBe("chaqueta en vez de blazer");
@@ -209,14 +235,13 @@ test.each<[string, CambiosDeEtiquetas, string | null]>([
 
 test("si no se reconoce ropa, el oufit queda en error y sugiere otra foto u otro recorte", async () => {
   vi.spyOn(console, "error").mockImplementation(() => {});
-  const { estilista, comparaciones } = estilistaQueVe([{ tipo: "desconocido" }]);
+  const { estilista } = estilistaQueVe([{ tipo: "desconocido" }]);
   const { api } = await levantarApi({ estilista });
   expect(await recrear(api)).toMatchObject({
     estado: "error",
     error: "No reconocimos ropa en esta foto. Prueba con otra foto o con otro recorte.",
     piezas: [],
   });
-  expect(comparaciones).toEqual([]);
 });
 
 test.each<[string, Partial<Estilista>, string]>([
@@ -259,37 +284,25 @@ test("sin key no se puede recrear y se explica, y las prendas siguen igual", asy
   await prendaCon(api, { tipo: "abrigo" });
 });
 
-/** Se detiene al comparar hasta que se le diga. */
-function comparacionEnPausa(piezas = [BLAZER, POLERA]) {
-  const inicio = Promise.withResolvers<void>();
-  const pausa = Promise.withResolvers<void>();
-  const { estilista, comparaciones } = estilistaQueVe(piezas, async ({ piezas: vistas }) => {
-    inicio.resolve();
-    await pausa.promise;
-    return vistas.map(({ candidatas }, pieza) => ({ pieza, prenda: candidatas[0]! }));
-  });
-  return { estilista, comparaciones, inicio: inicio.promise, seguir: pausa.resolve };
-}
-
-test("borrar o cambiar prendas mientras se recrea no rompe el oufit", async () => {
-  const { estilista, inicio, seguir } = comparacionEnPausa([BLAZER, POLERA, { tipo: "calzado", clase: "botas", color: "negro", estampado: "liso" }]);
+test("borrar o cambiar prendas mientras se lee la inspo no rompe el oufit: se usa lo que hay al terminar", async () => {
+  const BOTAS = { tipo: "calzado", clase: "botas", color: "negro", estampado: "liso" } as const;
+  const { estilista, inicio, seguir } = lecturaEnPausa([BLAZER, POLERA, BOTAS]);
   const { api } = await levantarApi({ estilista });
-  const abrigo = await prendaCon(api, { tipo: "abrigo" });
-  const superior = await prendaCon(api, { tipo: "superior" });
-  const botas = await prendaCon(api, { tipo: "calzado", clase: "botas" });
+  const abrigo = await prendaCon(api, { tipo: "abrigo", clase: "blazer" });
+  const superior = await prendaCon(api, { tipo: "superior", clase: "polera" });
   const { id } = await (await subirInspo(api, await fotoJpg())).json();
   await inicio;
 
   await borrar(api, abrigo);
-  // Deja de ser del tipo que se buscaba.
+  // Deja de ser del tipo que se busca.
   await corregir(api, superior, { tipo: "vestido" });
-  await reemplazar(api, botas, await fotoJpg());
+  const botas = await prendaCon(api, BOTAS);
   seguir();
 
   expect(await esperarOufit(api, id)).toMatchObject({
     estado: "listo",
     piezas: [
-      { prenda: null, hueco: { motivo: "borrada", texto: "Borraste esta prenda" } },
+      { prenda: null, hueco: { motivo: "sin_parecidas" } },
       { prenda: null, hueco: { motivo: "sin_parecidas" } },
       { prenda: { id: botas }, hueco: null },
     ],
@@ -299,7 +312,7 @@ test("borrar o cambiar prendas mientras se recrea no rompe el oufit", async () =
 test("borrar una prenda de un oufit terminado deja un hueco que lo dice", async () => {
   const { estilista } = estilistaQueVe([BLAZER]);
   const { api } = await levantarApi({ estilista });
-  const abrigo = await prendaCon(api, { tipo: "abrigo" });
+  const abrigo = await prendaCon(api, { tipo: "abrigo", clase: "blazer" });
   const { id } = await recrear(api);
   await borrar(api, abrigo);
   expect((await verOufit(api, id)).piezas).toMatchObject([
@@ -332,7 +345,7 @@ test("recrear otra inspo no borra el oufit sin guardar hasta que el dueño acept
 });
 
 test("con dos dispositivos a la vez, solo uno sustituye al oufit sin guardar, aunque se esté recreando", async () => {
-  const { estilista, inicio, seguir } = comparacionEnPausa();
+  const { estilista, inicio, seguir } = lecturaEnPausa([BLAZER, POLERA]);
   const { api, carpeta } = await levantarApi({ estilista });
   await prendaCon(api, { tipo: "abrigo" });
   const primero = await (await subirInspo(api, await fotoJpg())).json();
@@ -353,29 +366,11 @@ test("con dos dispositivos a la vez, solo uno sustituye al oufit sin guardar, au
   expect(await inspos(carpeta)).toHaveLength(1);
 });
 
-test("si la recreación se abandona antes de comparar, no se gasta la segunda petición", async () => {
-  const pausa = Promise.withResolvers<void>();
-  const { estilista, comparaciones } = estilistaQueVe([BLAZER]);
-  let veces = 0;
-  const { api } = await levantarApi({
-    estilista: {
-      ...estilista,
-      describir: async (inspo) => (veces++ === 0 && (await pausa.promise), estilista.describir(inspo)),
-    },
-  });
-  await prendaCon(api, { tipo: "abrigo" });
-  const { id } = await (await subirInspo(api, await fotoJpg())).json();
-  await recrear(api, id);
-  pausa.resolve();
-  await new Promise((r) => setTimeout(r, 50));
-  expect(comparaciones).toHaveLength(1);
-});
-
 test("volver a abrir la app borra el oufit sin guardar y su inspo, terminado o a medias", async () => {
   const antes = await levantarApi({ estilista: estilistaQueVe([BLAZER]).estilista });
   const { id: terminado } = await recrear(antes.api);
   await antes.apagar();
-  const { estilista, inicio, seguir } = comparacionEnPausa();
+  const { estilista, inicio, seguir } = lecturaEnPausa([BLAZER]);
   const despues = await levantarApi({ carpeta: antes.carpeta, estilista });
   expect((await pedir(despues.api, `/api/oufits/${terminado}`)).status).toBe(404);
   expect(await inspos(antes.carpeta)).toEqual([]);
@@ -397,7 +392,7 @@ test("no se usan ni se devuelven prendas u oufits de otro dueño", async () => {
   const ana = await levantarApi({ carpeta, duenoId: "ana", estilista: estilistaQueVe([BLAZER]).estilista });
   await prendaCon(ana.api, { tipo: "abrigo", clase: "blazer" });
   const oufitDeAna = await recrear(ana.api);
-  const { estilista, comparaciones } = estilistaQueVe([BLAZER]);
+  const { estilista } = estilistaQueVe([BLAZER]);
   const { api } = await levantarApi({ carpeta, duenoId: "luz", estilista });
 
   for (const ruta of [`/api/oufits/${oufitDeAna.id}`, oufitDeAna.inspo])
@@ -407,7 +402,6 @@ test("no se usan ni se devuelven prendas u oufits de otro dueño", async () => {
 
   expect(oufit.piezas).toMatchObject([{ prenda: null, hueco: { motivo: "sin_parecidas" } }]);
   expect(oufit.fuera).toEqual({ sinFoto: 0, sinTipo: 0 });
-  expect(comparaciones).toEqual([]);
   expect((await verOufits(ana.api)).sinGuardar).toEqual(oufitDeAna);
 });
 
