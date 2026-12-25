@@ -22,7 +22,6 @@ const huellaDe = (prendas: PrendaJson[] | null) =>
 
 const CLOSET = {
   ruta: "/api/prendas",
-  tiene: ({ prendas }: ListaJson, id: string) => prendas.some((p) => p.id === id),
   sin: ({ prendas }: ListaJson, id: string) => ({ prendas: prendas.filter((p) => p.id !== id) }),
 };
 
@@ -125,7 +124,7 @@ export function useCloset() {
 
   /** El fallo se ve en el detalle de la prenda o, si el dueño ya salió de ahí, en el clóset. */
   function avisarDelFallo(id: string, queFallo: string, { motivo, causa }: Rechazo) {
-    if (motivo === "ya_no_estaba") return;
+    if (motivo === "borrado_aqui") return;
     const mensaje = mensajeDe(causa);
     // El detalle se cierra solo cuando su prenda deja de estar.
     if (motivo === "desaparecio") setError(mensaje);

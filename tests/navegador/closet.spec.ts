@@ -457,18 +457,14 @@ test("corregir una prenda borrada en otro dispositivo lo dice y la quita de la p
   expect(new URL(page.url()).search).toBe("");
 });
 
-test("si la prenda abierta se borra en otro dispositivo, se cierra sin dejar pasos de más hacia atrás", async ({
-  page,
-  app,
-}) => {
-  const detalle = await abrirNueva(page, app.url, await foto(40, 30).toBuffer());
+/** Con otra prenda procesándose, el clóset se vuelve a consultar solo. Devuelve la prenda abierta. */
+async function consultarCadaSegundo(page: Page, url: string) {
   const id = new URL(page.url()).searchParams.get("prenda");
-  await page.request.post(`${app.url}/api/prendas`, {
+  await page.request.post(`${url}/api/prendas`, {
     multipart: {
       foto: { name: "otra.jpg", mimeType: "image/jpeg", buffer: await foto(40, 30).toBuffer() },
     },
   });
-  // Mientras la otra se procesa, el clóset se vuelve a consultar solo.
   await page.route("**/api/prendas", async (ruta) => {
     const respuesta = await ruta.fetch();
     const { prendas } = await respuesta.json();
@@ -476,6 +472,15 @@ test("si la prenda abierta se borra en otro dispositivo, se cierra sin dejar pas
     await ruta.fulfill({ response: respuesta, json: { prendas: prendas.map(procesando) } });
   });
   await page.reload();
+  return id;
+}
+
+test("si la prenda abierta se borra en otro dispositivo, se cierra sin dejar pasos de más hacia atrás", async ({
+  page,
+  app,
+}) => {
+  const detalle = await abrirNueva(page, app.url, await foto(40, 30).toBuffer());
+  const id = await consultarCadaSegundo(page, app.url);
   await expect(detalle).toBeVisible();
 
   await page.request.delete(`${app.url}/api/prendas/${id}`);
@@ -489,6 +494,32 @@ test("si la prenda abierta se borra en otro dispositivo, se cierra sin dejar pas
   // También si se entra con su dirección.
   await page.goto(`${app.url}/?prenda=${id}`);
   await expect(page).toHaveURL(`${app.url}/`);
+});
+
+test("si la prenda desaparece mientras se sube su foto nueva, dice que no se guardó", async ({
+  page,
+  app,
+}) => {
+  const detalle = await abrirNueva(page, app.url, await foto(40, 30).toBuffer());
+  const id = await consultarCadaSegundo(page, app.url);
+  const responder = Promise.withResolvers<void>();
+  await page.route("**/fotos/original", async (ruta) => {
+    await responder.promise;
+    await ruta.continue();
+  });
+  await detalle.getByText("¿No te convence la foto?").click();
+  await detalle.getByLabel("Elegir otra foto").setInputFiles({
+    name: "otra.jpg", mimeType: "image/jpeg", buffer: await foto(40, 30).toBuffer(),
+  });
+  await expect(detalle.getByText("Subiendo tu foto…")).toBeVisible();
+
+  await page.request.delete(`${app.url}/api/prendas/${id}`);
+  await expect(detalle).toBeHidden();
+  responder.resolve();
+
+  await expect(page.getByText("No encontramos esa prenda.")).toBeVisible();
+  // Una consulta a medias al apagar la app haría fallar la prueba.
+  await page.unrouteAll({ behavior: "ignoreErrors" });
 });
 
 test("si la API rechaza un cambio se vuelve a consultar, sin conexión no, y borrar lo que ya no está no avisa", async ({

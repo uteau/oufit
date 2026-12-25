@@ -25,8 +25,6 @@ export const todosLosOufits = ({ sinGuardar, guardados }: OufitsJson): OufitJson
 
 const OUFITS = {
   ruta: "/api/oufits",
-  tiene: (actuales: OufitsJson, id: string) =>
-    todosLosOufits(actuales).some((oufit) => oufit.id === id),
   sin: (actuales: OufitsJson, id: string): OufitsJson => ({
     ...actuales,
     sinGuardar: actuales.sinGuardar?.id === id ? null : actuales.sinGuardar,
@@ -137,7 +135,7 @@ export function useOufits(activa: boolean) {
 
   /** El fallo se ve junto al oufit o, si el dueño ya lo cerró, en la sección. */
   function avisarDelFallo(id: string, queFallo: string, { motivo, causa }: Rechazo) {
-    if (motivo === "ya_no_estaba") return;
+    if (motivo === "borrado_aqui") return;
     const mensaje = mensajeDe(causa);
     if (motivo === "desaparecio") setError(mensaje);
     else if (estaElOufitAbierto(id) || ultimo()?.sinGuardar?.id === id)

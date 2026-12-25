@@ -52,7 +52,7 @@ Es una sola petición, con la misma key, el mismo modelo y las mismas condicione
 
 Solo participan las prendas con foto de catálogo y tipo; el oufit dice cuántas quedaron fuera. Como se eligen por sus etiquetas, conviene que estén completas y correctas: a una prenda sin clase ni color no la propone, y sin la clase, un short puede ocupar el lugar de un pantalón del mismo color.
 
-Una prenda con dibujo, como un gráfico o flores, solo se propone si la inspo lleva el mismo. Si no hay otra, queda un hueco, y puedes ponerla tú.
+Una prenda con dibujo, como un gráfico o flores, solo se propone si la inspo lleva el mismo, o si Gemini no distinguió cuál lleva. Si no hay otra, queda un hueco, y puedes ponerla tú.
 
 Si Gemini falla, oufit dice por qué y ofrece "Reintentar", que usa la inspo ya recortada y gasta otra petición. oufit nunca reintenta por su cuenta.
 
