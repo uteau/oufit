@@ -214,3 +214,34 @@ test("cancelar mientras se prepara el recorte tampoco envía nada", async ({ pag
   await page.waitForTimeout(1000);
   expect(subidas).toBe(0);
 });
+
+test("volver atrás mientras se prepara el recorte y elegir otra foto no envía la primera", async ({ page, app }) => {
+  // El primer recorte termina cuando el segundo ya está abierto.
+  await page.addInitScript(() => {
+    const pedir = window.fetch;
+    window.fetch = async (que, opciones) => {
+      if (typeof que === "string" && que.startsWith("data:")) {
+        document.documentElement.dataset.preparando = "";
+        await new Promise((listo) => window.addEventListener("seguir-recortando", listo, { once: true }));
+      }
+      return pedir(que, opciones);
+    };
+  });
+  let subidas = 0;
+  page.on("request", (r) => {
+    if (r.method() === "POST") subidas++;
+  });
+  const titulo = page.getByRole("heading", { name: "Recorta tu inspo" });
+  await abrirRecorte(page, app);
+  await page.getByRole("button", { name: "Recrear" }).click();
+  await expect(page.locator("html[data-preparando]")).toBeAttached();
+  await page.goBack();
+  await expect(titulo).toBeHidden();
+  await elegir(page, "Elegir de la galería", await fotoGirada());
+  await expect(page.getByRole("slider", { name: "Borde izquierdo" })).toBeVisible();
+  await page.evaluate(() => window.dispatchEvent(new Event("seguir-recortando")));
+  await page.waitForTimeout(500);
+  expect(subidas).toBe(0);
+  await expect(titulo).toBeVisible();
+  await expect(page.getByRole("button", { name: "Recrear" })).toBeEnabled();
+});

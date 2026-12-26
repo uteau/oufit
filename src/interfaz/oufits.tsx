@@ -2,9 +2,7 @@
 
 import { useSearchParams } from "next/navigation";
 import { useEffect, useLayoutEffect, useId, useRef, type MouseEvent, type RefObject } from "react";
-import {
-  MENSAJE_FORMATO, MENSAJE_PESO, PESO_MAXIMO, type OufitJson, type OufitsJson, type PiezaJson,
-} from "@/api/contrato";
+import type { OufitJson, OufitsJson, PiezaJson } from "@/api/contrato";
 import { AccionesDelDetalle } from "./acciones-del-detalle";
 import { BotonDeFoto } from "./boton-de-foto";
 import { CambioDePieza } from "./cambio-de-pieza";
@@ -13,23 +11,26 @@ import {
   abrirOufit, cerrarOufit, direccionDeOufit, estaElOufitAbierto, useOufitAbierto,
 } from "./oufit-abierto";
 import { abrirPieza, cerrarPieza, estaLaPiezaAbierta, usePiezaAbierta } from "./pieza-abierta";
-import { Recorte, useRecorte } from "./recorte";
+import { Recorte } from "./recorte";
 import { BUSCANDO_EN_TU_CLOSET, conMayuscula, cuantasPiezas, cuantasPrendas, diaDe, nombreConClase } from "./textos";
 import type { UsoDeDescarte } from "./use-descarte";
 import { useDialogo } from "./use-dialogo";
 import { todosLosOufits, type UsoDeOufits } from "./use-oufits";
+import type { UsoDeRecreacion } from "./use-recreacion";
 
 interface PropsSeccion {
   oufits: UsoDeOufits;
+  recreacion: UsoDeRecreacion;
   descarte: UsoDeDescarte;
 }
 
 /** Recrear una inspo y ver el oufit que sale o, si no hay ninguno por guardar, los guardados. */
-export function SeccionOufits({ oufits: uso, descarte }: PropsSeccion) {
-  const { oufits, subiendo, error, errorDeOufit, errorAlAbrir, avisar, reintentar } = uso;
+export function SeccionOufits({ oufits: uso, recreacion, descarte }: PropsSeccion) {
+  const { oufits, subiendo, error, errorDeOufit, errorAlAbrir, reintentar } = uso;
   const oufit = oufits?.sinGuardar;
   const sePuedeRecrear = oufits?.impedimento === null;
-  const recorte = useRecorte();
+  // Las dos preguntas son por el mismo oufit: mientras se descarta o se guarda, ninguna responde.
+  const ocupado = descarte.descartando || uso.guardando;
   const guardados = oufits?.guardados ?? [];
   const idAbierto = useOufitAbierto();
   const abierto = guardados.find(({ id }) => id === idAbierto);
@@ -41,7 +42,7 @@ export function SeccionOufits({ oufits: uso, descarte }: PropsSeccion) {
   // y al guardarlo o descartarlo: el botón que tenía el foco ya no está, y pasa al título.
   const id = oufit?.id ?? null;
   const cargada = oufits !== null;
-  const recortando = recorte.foto !== null;
+  const recortando = recreacion.foto !== null;
   const anterior = useRef<string | null>(undefined);
   useEffect(() => {
     // Con el recorte encima no se puede enfocar nada de aquí: se espera a que se cierre.
@@ -77,19 +78,6 @@ export function SeccionOufits({ oufits: uso, descarte }: PropsSeccion) {
     // Un fallo anterior no es de este cambio.
     uso.olvidarFallos();
     abrirPieza(oufitId, posicion);
-  }
-
-  function elegir(foto: File) {
-    if (foto.size > PESO_MAXIMO) return rechazar(MENSAJE_PESO);
-    // Un fallo anterior no es de esta inspo.
-    uso.olvidarFallos();
-    recorte.abrir(foto);
-  }
-
-  /** El aviso está junto a los botones para elegir foto, debajo del recorte. */
-  function rechazar(mensaje: string) {
-    avisar(mensaje);
-    recorte.cerrar();
   }
 
   return (
@@ -173,23 +161,40 @@ export function SeccionOufits({ oufits: uso, descarte }: PropsSeccion) {
             Antes de enviar la foto a Google, podrás recortarla.
           </p>
           <div className="acciones">
-            <BotonDeFoto texto="Tomar foto" camara principal alElegir={elegir} inactivo={subiendo} />
-            <BotonDeFoto texto="Elegir de la galería" alElegir={elegir} inactivo={subiendo} />
+            <BotonDeFoto texto="Tomar foto" camara principal alElegir={recreacion.elegir} inactivo={subiendo} />
+            <BotonDeFoto texto="Elegir de la galería" alElegir={recreacion.elegir} inactivo={subiendo} />
           </div>
         </footer>
       )}
-      {recorte.foto && sePuedeRecrear && (
+      {recreacion.foto && sePuedeRecrear && (
         <Recorte
-          foto={recorte.foto}
-          alCerrar={recorte.cerrar}
-          alElegirOtra={elegir}
-          alNoAbrir={() => rechazar(MENSAJE_FORMATO)}
-          alRecrear={descarte.recrear}
+          foto={recreacion.foto}
+          alCerrar={recreacion.cerrar}
+          alElegirOtra={recreacion.elegir}
+          alNoAbrir={recreacion.rechazarFormato}
+          alRecrear={recreacion.recrear}
+          recortando={recreacion.recortando}
+          falloAlRecortar={recreacion.falloAlRecortar}
           subiendo={subiendo}
           error={error ?? (oufit ? fallo(oufit.id) : null)}
         />
       )}
-      {descarte.preguntando && <PreguntaDeDescarte {...descarte} />}
+      {recreacion.preguntando && (
+        <PreguntaDeDescarte
+          porOtraInspo
+          ocupado={ocupado}
+          alConfirmar={recreacion.descartarYRecrear}
+          alGuardar={recreacion.sePuedeGuardar ? recreacion.guardarYRecrear : undefined}
+          alCancelar={recreacion.volverAlRecorte}
+        />
+      )}
+      {descarte.preguntando && (
+        <PreguntaDeDescarte
+          ocupado={ocupado}
+          alConfirmar={descarte.confirmar}
+          alCancelar={descarte.cancelar}
+        />
+      )}
       {abierto && (
         <OufitGuardado
           key={abierto.id}
@@ -326,10 +331,20 @@ function OufitGuardado({ oufit, error, alTocar, alBorrar }: PropsOufitGuardado) 
   );
 }
 
+interface PropsPregunta {
+  /** Si es porque otra inspo lo sustituiría. */
+  porOtraInspo?: boolean;
+  ocupado: boolean;
+  alConfirmar: () => Promise<void>;
+  /** Lo guarda en vez de perderlo, y sigue con la otra inspo. Sin ella, no se ofrece. */
+  alGuardar?: () => Promise<void>;
+  alCancelar: () => void;
+}
+
 function PreguntaDeDescarte({
-  porOtraInspo, sePuedeGuardar, ocupado, confirmar, guardarYRecrear, cancelar,
-}: UsoDeDescarte) {
-  const dialogo = useDialogo(cancelar);
+  porOtraInspo, ocupado, alConfirmar, alGuardar, alCancelar,
+}: PropsPregunta) {
+  const dialogo = useDialogo(alCancelar);
   const botonCancelar = useRef<HTMLButtonElement>(null);
   // Al abrirse, el diálogo enfoca su primer botón. Aquí un Enter de más no debe hacer nada.
   useLayoutEffect(() => botonCancelar.current?.focus(), []);
@@ -344,13 +359,13 @@ function PreguntaDeDescarte({
           Se borra con su inspo. Tus prendas no se tocan.
         </p>
         {/* Encima de los otros: si aparece al terminar de recrearse, no los mueve bajo el dedo. */}
-        {porOtraInspo && sePuedeGuardar && (
+        {alGuardar && (
           <div className="acciones guardar-antes">
             <button
               type="button"
               className="boton principal"
               disabled={ocupado}
-              onClick={() => void guardarYRecrear()}
+              onClick={() => void alGuardar()}
             >
               Guardar y recrear
             </button>
@@ -362,7 +377,7 @@ function PreguntaDeDescarte({
             type="button"
             className="boton"
             disabled={ocupado}
-            onClick={cancelar}
+            onClick={alCancelar}
           >
             Cancelar
           </button>
@@ -370,7 +385,7 @@ function PreguntaDeDescarte({
             type="button"
             className="boton peligro"
             disabled={ocupado}
-            onClick={() => void confirmar()}
+            onClick={() => void alConfirmar()}
           >
             Sí, descartar
           </button>

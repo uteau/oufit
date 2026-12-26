@@ -3,30 +3,7 @@
 import { useEffect, useRef, useState, type CSSProperties, type PointerEvent } from "react";
 import { BotonDeFoto } from "./boton-de-foto";
 import { FOTO_ENTERA, mover, recortar, type Lado, type Marco, type Medidas } from "./marco";
-import { abrirRecorte, cerrarRecorte, estaElRecorteAbierto, useRecorteAbierto } from "./recorte-abierto";
 import { useDialogo } from "./use-dialogo";
-
-/** La foto que se está recortando, o null. Está en la dirección para que "atrás" la cierre. */
-export function useRecorte() {
-  const abierto = useRecorteAbierto();
-  const [foto, setFoto] = useState<File | null>(null);
-
-  // Al recargar, la foto se pierde y la dirección no.
-  const sinFoto = abierto && !foto;
-  useEffect(() => {
-    if (sinFoto) cerrarRecorte();
-  }, [sinFoto]);
-
-  /** También sirve para cambiar la foto que se está recortando. */
-  const abrir = (nueva: File) => {
-    setFoto(nueva);
-    if (!estaElRecorteAbierto()) abrirRecorte();
-  };
-  const cerrar = () => {
-    if (estaElRecorteAbierto()) cerrarRecorte();
-  };
-  return { foto: abierto ? foto : null, abrir, cerrar };
-}
 
 interface PropsRecorte {
   foto: File;
@@ -34,8 +11,10 @@ interface PropsRecorte {
   alElegirOtra: (foto: File) => void;
   /** El navegador no pudo abrir la foto. */
   alNoAbrir: () => void;
-  /** Cerrarlo le toca a él, cuando la foto se haya subido: si falla, el recorte sigue ahí. */
-  alRecrear: (recorte: File) => void;
+  /** Recibe cómo obtener lo que quedó dentro del marco. */
+  alRecrear: (recortar: () => Promise<File>) => void;
+  recortando: boolean;
+  falloAlRecortar: boolean;
   subiendo: boolean;
   /** Por qué no se pudo subir. */
   error: string | null;
@@ -43,15 +22,12 @@ interface PropsRecorte {
 
 /** El dueño ajusta el marco, o no, y envía solo lo que quedó dentro. */
 export function Recorte({
-  foto, alCerrar, alElegirOtra, alNoAbrir, alRecrear, subiendo, error,
+  foto, alCerrar, alElegirOtra, alNoAbrir, alRecrear, recortando, falloAlRecortar, subiendo, error,
 }: PropsRecorte) {
-  const cancelado = useRef(false);
   const imagen = useRef<HTMLImageElement>(null);
   const [medidas, setMedidas] = useState<(Medidas & { foto: File }) | null>(null);
   const [marco, setMarco] = useState<Marco>(FOTO_ENTERA);
-  const [recortando, setRecortando] = useState(false);
-  const [fallo, setFallo] = useState(false);
-  const dialogo = useDialogo(cancelar);
+  const dialogo = useDialogo(alCerrar);
   const lista = medidas?.foto === foto;
   const ocupado = recortando || subiendo;
 
@@ -60,27 +36,6 @@ export function Recorte({
     imagen.current!.src = direccion;
     return () => URL.revokeObjectURL(direccion);
   }, [foto]);
-
-  function cancelar() {
-    cancelado.current = true;
-    alCerrar();
-  }
-
-  async function recrear() {
-    setFallo(false);
-    setRecortando(true);
-    try {
-      const recorte = await recortar(imagen.current!, marco);
-      // Mientras se recortaba, el dueño pudo cancelar: entonces no se envía nada.
-      if (cancelado.current || !estaElRecorteAbierto()) return;
-      alRecrear(recorte);
-    } catch (causa) {
-      console.error("No se pudo recortar la inspo", causa);
-      setFallo(true);
-    } finally {
-      setRecortando(false);
-    }
-  }
 
   return (
     <dialog {...dialogo} className="detalle recorte" aria-labelledby="titulo-recorte">
@@ -100,7 +55,6 @@ export function Recorte({
             onLoad={({ currentTarget: { naturalWidth: ancho, naturalHeight: alto } }) => {
               setMedidas({ foto, ancho, alto });
               setMarco(FOTO_ENTERA);
-              setFallo(false);
             }}
             onError={alNoAbrir}
           />
@@ -109,7 +63,7 @@ export function Recorte({
       </div>
       <footer className="barra">
         <p role="alert" className="error">
-          {fallo ? "No pudimos recortar esta foto. Prueba con otra." : error}
+          {falloAlRecortar ? "No pudimos recortar esta foto. Prueba con otra." : error}
         </p>
         <p role="status" className="subiendo">
           {subiendo && "Subiendo tu inspo…"}
@@ -119,7 +73,7 @@ export function Recorte({
           mejorar sus productos y puede verlo una persona. Mejor deja las caras fuera del recorte.
         </p>
         <div className="acciones">
-          <button type="button" className="boton" disabled={subiendo} onClick={cancelar}>
+          <button type="button" className="boton" disabled={subiendo} onClick={alCerrar}>
             Cancelar
           </button>
           <BotonDeFoto texto="Elegir otra foto" inactivo={ocupado} alElegir={alElegirOtra} />
@@ -129,7 +83,7 @@ export function Recorte({
             className="boton principal"
             disabled={!lista}
             aria-disabled={ocupado}
-            onClick={ocupado ? undefined : recrear}
+            onClick={ocupado ? undefined : () => alRecrear(() => recortar(imagen.current!, marco))}
           >
             Recrear
           </button>

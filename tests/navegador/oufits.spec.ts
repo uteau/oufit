@@ -306,6 +306,31 @@ test.describe("con key", () => {
     expect([undefined, primero, segundo]).not.toContain(await sinGuardar(page, app.url));
   });
 
+  test("volver atrás mientras se guarda el oufit anterior no envía la inspo", async ({ page, app }) => {
+    await page.goto(`${app.url}/?seccion=oufits`);
+    await recrear(page);
+    const pausa = Promise.withResolvers<void>();
+    await page.route("**/guardado", async (ruta) => {
+      await pausa.promise;
+      await ruta.continue();
+    });
+    let subidas = 0;
+    page.on("request", (r) => {
+      if (r.method() === "POST") subidas++;
+    });
+    await elegir(page);
+    await recorte(page).getByRole("button", { name: "Recrear" }).click();
+    await descarte(page).getByRole("button", { name: "Guardar y recrear" }).click();
+    await page.goBack();
+    await expect(page.getByRole("dialog")).toHaveCount(0);
+    const respuesta = page.waitForResponse("**/guardado");
+    pausa.resolve();
+    await respuesta;
+    await page.waitForTimeout(300);
+    expect(subidas).toBe(0);
+    expect(await sinGuardar(page, app.url)).toBeUndefined();
+  });
+
   test("al salir de la sección, o si el oufit no está listo, la pregunta no ofrece guardar", async ({ page, app }) => {
     await page.goto(`${app.url}/?seccion=oufits`);
     await recrear(page);

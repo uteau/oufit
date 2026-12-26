@@ -22,6 +22,7 @@ import { useCloset } from "./use-closet";
 import { useDescarte } from "./use-descarte";
 import { hayDialogoAbierto } from "./use-dialogo";
 import { useOufits } from "./use-oufits";
+import { useRecreacion } from "./use-recreacion";
 
 /** Los filtros y la prenda abierta van en la dirección, que no se conoce al compilar la página. */
 export function Closet() {
@@ -46,6 +47,7 @@ function ClosetAbierto() {
   const enOufits = useEnOufits();
   // Aquí y no en su sección: si una subida falla después de salir de ella, el aviso espera ahí.
   const oufits = useOufits(enOufits);
+  const recreacion = useRecreacion(oufits, enOufits);
   const descarte = useDescarte(oufits, enOufits);
   const { prendas, subiendo, error, subir, reintentar } = closet;
   const { filtros, activos } = useFiltros();
@@ -79,7 +81,7 @@ function ClosetAbierto() {
     return (
       <>
         <Cabecera alSalirDeOufits={descarte.salir} />
-        <SeccionOufits oufits={oufits} descarte={descarte} />
+        <SeccionOufits oufits={oufits} recreacion={recreacion} descarte={descarte} />
       </>
     );
 
