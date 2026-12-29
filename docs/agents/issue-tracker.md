@@ -2,6 +2,8 @@
 
 Issues and specs for this repo live as markdown files in `.scratch/`.
 
+`.scratch/` is local to the owner's computer. This repo ignores it, and it has its own local git repo: commit ticket changes with `git -C .scratch`. Never publish it or link to it from public files (README, ADRs, code comments). Record lasting decisions in `docs/adr/`.
+
 ## Conventions
 
 - One feature per directory: `.scratch/<feature-slug>/`

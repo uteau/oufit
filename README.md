@@ -1,8 +1,49 @@
 # oufit
 
-Tu clóset en fotos: fotografía una prenda con el celular y guárdala. La app corre en tu computadora y se abre desde el celular en el mismo wifi.
+Tu clóset en fotos, y oufits armados con la ropa que ya tienes. Fotografías una prenda con el celular y oufit la recorta y la deja como foto de catálogo. Después le muestras un conjunto que te gusta, y te dice con qué prendas tuyas recrearlo y qué te falta.
+
+| Clóset | Prenda | Oufit |
+|---|---|---|
+| ![Clóset en el celular: las prendas en un collage de distintos tamaños](docs/capturas/closet.jpg) | ![Detalle de un polerón azul, con la foto original y sus etiquetas](docs/capturas/prenda.jpg) | ![Oufit: la inspo junto a un polerón, un jean y unos zapatos del clóset, y un hueco que dice "Te falta un bolso azul"](docs/capturas/oufit.jpg) |
+
+![Clóset en la computadora](docs/capturas/computadora.jpg)
+
+**Estado:** funciona para una sola persona, en su computadora y su wifi. La versión en la nube está planificada, pero no implementada: ver [Camino a producción](#camino-a-producción).
+
+## Cómo está hecho
+
+Next.js, React y TypeScript, con SQLite, `sharp` y ONNX Runtime.
+
+- **El recorte corre en la computadora.** [BiRefNet_lite](https://huggingface.co/onnx-community/BiRefNet_lite-ONNX) se ejecuta en un hilo aparte para no congelar la app. Las fotos no salen de ella, salvo que actives la IA. → [birefnet.ts](src/closet/birefnet.ts)
+- **La IA describe y el código elige.** Gemini dice qué lleva la inspo; las prendas se buscan por sus etiquetas, con reglas que se pueden probar. No hay que enviarle el clóset. → [parecido.ts](src/closet/parecido.ts)
+- **Lo que elige la persona siempre gana.** Cada etiqueta recuerda si la puso ella o la IA, y la IA nunca cambia las suyas.
+- **Las piezas externas se pueden cambiar.** El recorte, las etiquetas y la descripción de la inspo están detrás de interfaces. → [servidor.ts](src/servidor.ts)
+- **Pruebas:** 263 de API y módulos, y 84 en un navegador. Se ejecutan en cada commit, sin llamar a servicios externos.
+
+Las decisiones principales, con sus motivos y alternativas, están en [docs/adr/](docs/adr/). El vocabulario está en [GLOSSARY.md](GLOSSARY.md), y los criterios de revisión, en [CODING_STANDARDS.md](CODING_STANDARDS.md).
+
+## Límites actuales
+
+| Límite | Consecuencia |
+|---|---|
+| Sin cuentas ni contraseña | Solo para una red de confianza; no se debe exponer a internet |
+| SQLite, fotos en disco y colas en memoria | Un solo servidor |
+| Recorte en CPU, de una foto a la vez | De 11 a 12 s y unos 7 GB de memoria por foto |
+
+Son adecuados para uso personal, pero no para un servicio con muchas personas.
+
+## Camino a producción
+
+El [plan de producción](docs/plan-de-produccion.md) compara alternativas y detalla costos, riesgos y fases. **Aún no está implementado.** Propone:
+
+- Pasar el recorte a GPU que se paga por segundo y se apaga sin uso.
+- Reemplazar SQLite por Postgres, y el disco por almacenamiento privado.
+- Mover el trabajo pesado a una cola persistente, fuera del servidor web.
+- Añadir cuentas, límites de uso y un tope de gasto antes de abrir el registro.
 
 ## Abrir la app
+
+La app corre en tu computadora y se abre desde el celular en el mismo wifi.
 
 Necesitas Node.js 24 o posterior.
 

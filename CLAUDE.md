@@ -12,7 +12,7 @@ Lee `docs/agents/implementacion.md`: protege los datos reales del dueño y su ap
 
 ### Issue tracker
 
-Specs y tickets viven como archivos markdown en `.scratch/<feature>/`. See `docs/agents/issue-tracker.md`.
+Specs y tickets viven como archivos markdown en `.scratch/<feature>/`, solo en esta computadora: git los ignora aquí y tienen su propio repositorio local. See `docs/agents/issue-tracker.md`.
 
 ### Triage labels
 

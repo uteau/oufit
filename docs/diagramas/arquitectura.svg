@@ -1,0 +1,50 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 40 1200 580" role="img" aria-labelledby="t d" font-family="Figtree, 'Segoe UI', Helvetica, Arial, sans-serif">
+  <title id="t">Arquitectura propuesta de oufit en la nube</title>
+  <desc id="d">El celular usa la web y API en Cloud Run y sube las fotos directo a Supabase Storage. La web guarda datos en Postgres y encola trabajos en Cloud Tasks. Un trabajador en Cloud Run recorta con GPU en Modal, pide etiquetas a Gemini y guarda los resultados en Supabase.</desc>
+  <defs>
+    <marker id="f" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="8" markerHeight="8" orient="auto"><path d="M0 0 10 5 0 10z" fill="#0f3b2e"/></marker>
+  </defs>
+  <rect y="40" width="1200" height="580" rx="12" fill="#f7f7f4"/>
+  <g fill="#e6eeea" stroke="#a9c2b7" stroke-width="1.5">
+    <rect x="250" y="70" width="610" height="180" rx="10"/>
+    <rect x="250" y="370" width="610" height="180" rx="10"/>
+  </g>
+  <g fill="#1d5443" font-size="17" font-weight="700">
+    <text x="275" y="104">Google Cloud</text><text x="585" y="404">Supabase</text>
+  </g>
+  <g fill="none" stroke="#0f3b2e" stroke-width="2" marker-end="url(#f)">
+    <path d="M180 175H273"/><path d="M435 175H473"/><path d="M635 175H673"/>
+    <path d="M355 220V428"/><path d="M700 220V340H490V428"/><path d="M770 220V428"/>
+    <path d="M835 155H900V135H978"/><path d="M835 195H900V275H978"/>
+    <path d="M105 220V592H710V522" stroke-dasharray="7 5"/>
+  </g>
+  <g fill="#0f3b2e">
+    <rect x="30" y="130" width="150" height="90" rx="8"/><rect x="275" y="130" width="160" height="90" rx="8"/>
+    <rect x="475" y="130" width="160" height="90" rx="8"/><rect x="675" y="130" width="160" height="90" rx="8"/>
+    <rect x="275" y="430" width="250" height="90" rx="8"/><rect x="585" y="430" width="250" height="90" rx="8"/>
+  </g>
+  <g fill="#f9c6d5" stroke="#0f3b2e" stroke-width="1.5">
+    <rect x="980" y="90" width="190" height="90" rx="8"/><rect x="980" y="230" width="190" height="90" rx="8"/>
+  </g>
+  <g text-anchor="middle" font-size="19" font-weight="700">
+    <g fill="#ffffff">
+      <text x="105" y="170">Celular</text><text x="355" y="170">Web y API</text><text x="555" y="170">Cola</text><text x="755" y="170">Trabajador</text>
+      <text x="400" y="470">Postgres y login</text><text x="710" y="470">Fotos privadas</text>
+    </g>
+    <g fill="#0f3b2e"><text x="1075" y="130">Recorte</text><text x="1075" y="270">Gemini</text></g>
+  </g>
+  <g text-anchor="middle" font-size="15">
+    <g fill="#d5e3dc">
+      <text x="105" y="196">Navegador</text><text x="355" y="196">Cloud Run</text><text x="555" y="196">Cloud Tasks</text><text x="755" y="196">Cloud Run</text>
+      <text x="400" y="496">Datos y estado de trabajos</text><text x="710" y="496">Storage</text>
+    </g>
+    <g fill="#0f3b2e"><text x="1075" y="156">GPU en Modal</text><text x="1075" y="296">Etiquetas e inspos</text></g>
+  </g>
+  <g fill="#33443d" font-size="15">
+    <text x="215" y="163" text-anchor="middle">HTTPS</text>
+    <text x="345" y="318" text-anchor="end">Datos</text>
+    <text x="595" y="331" text-anchor="middle">Estado del trabajo</text>
+    <text x="782" y="318">Lee y guarda</text>
+    <text x="400" y="582" text-anchor="middle">Subida directa con permiso temporal</text>
+  </g>
+</svg>

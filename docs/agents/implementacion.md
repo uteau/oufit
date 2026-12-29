@@ -16,5 +16,5 @@
 ## Tickets
 
 - Lee los `## Comments` de los tickets anteriores: dejan notas para el tuyo. Deja las tuyas al cerrar.
-- Si varios se implementan a la vez, cada uno va en su worktree, en `../oufit-worktrees/`, con la rama `<feature>-ticket-NN` a partir de la de integración, `<feature>`.
+- Si varios se implementan a la vez, cada uno va en su worktree, en `../oufit-worktrees/`, con la rama `<feature>-ticket-NN` a partir de la de integración, `<feature>`. `.scratch/` no aparece en los worktrees: lee y actualiza los tickets en la carpeta principal del proyecto.
 - Identificadores, textos y commits en español.

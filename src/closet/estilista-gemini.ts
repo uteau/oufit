@@ -9,8 +9,8 @@ const LADO_DE_INSPO = 1024;
 /** Más que al etiquetar: solo la espera quien subió la inspo. */
 const LIMITE_MS = 60_000;
 
-// El dueño aprobó oufits hechos con estas instrucciones y este esquema: ver el ticket 01 de
-// `.scratch/recrear-oufits/`. Cambiarlos obliga a volver a probar con inspos reales.
+// El dueño aprobó oufits hechos con estas instrucciones y este esquema. Cambiarlos obliga a volver
+// a probar con inspos reales: ver `docs/adr/0002-elegir-prendas-por-etiquetas.md`.
 const DESCRIBIR = `Esta foto muestra un conjunto de ropa que quiero recrear. Enumera las prendas que lleva puestas la persona. Si hay varias personas, solo la que más destaca. Si no hay nadie, las prendas del conjunto.
 - Incluye todas las visibles, también calzado y accesorios. Una entrada por prenda; un par de zapatos es una sola. No inventes las que no se ven.
 - clase: elige la que corresponde al tipo:
