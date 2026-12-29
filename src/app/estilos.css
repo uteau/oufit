@@ -93,12 +93,11 @@ summary { width: fit-content; padding-block: 10px; cursor: pointer; }
 .collage > ul { padding: 0; list-style: none; }
 .collage .prenda, .portada { position: absolute; padding: 3px; }
 .collage .prenda:hover, .collage .prenda:focus-within { z-index: 1; }
-.collage .prenda > * { position: relative; height: auto; }
-.collage .marco { position: relative; overflow: hidden; border-radius: var(--radio); transition: translate 0.25s ease-out; }
+.collage .prenda > * { position: relative; height: 100%; }
+.collage .marco { position: relative; height: 100%; aspect-ratio: auto; overflow: hidden; border-radius: var(--radio); transition: translate 0.25s ease-out; }
 .collage .marco img { transition: scale 0.3s; }
 .collage :is(a, button):hover img { scale: 1.03; }
 .collage :is(a, button):active img { scale: 0.97; }
-.portada { aspect-ratio: 3 / 4; }
 .inspo { display: block; width: 100%; height: 100%; border-radius: var(--radio); background: var(--suave); object-fit: contain; }
 
 /* Solo lo que el dueño debe saber de una foto: qué le pasa, o en qué se aparta de la inspo. */

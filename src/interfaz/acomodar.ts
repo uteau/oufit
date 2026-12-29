@@ -16,11 +16,19 @@ export function numeroDe(texto: string): number {
   return n >>> 0;
 }
 
-/** Todo se mide en celdas de 3:4, como las fotos: con el mismo ancho y alto en celdas, ninguna se recorta. */
-export interface Lugar {
+/** Todo se mide en celdas de 3:4, como las fotos. */
+interface Sitio {
   x: number;
   y: number;
   lado: number;
+}
+
+/** El sitio y lo que creció para no dejar huecos: ahí se ve más fondo, y la foto sigue entera. */
+export interface Lugar {
+  x: number;
+  y: number;
+  ancho: number;
+  alto: number;
 }
 
 export interface Acomodo {
@@ -38,7 +46,7 @@ const LADOS: Record<"angosto" | "ancho", Record<"una" | "pocas" | "varias" | "mu
 const MINIMO = 4;
 
 /** Pone cada cosa en el primer sitio libre, con un tamaño al azar entre los que caben ahí. */
-function probar(cuantas: number, columnas: number, lados: readonly number[], primero: number | null, azar: () => number): Acomodo {
+function probar(cuantas: number, columnas: number, lados: readonly number[], primero: number | null, azar: () => number): Sitio[] {
   const filas: Uint8Array[] = [];
   const fila = (y: number) => (filas[y] ??= new Uint8Array(columnas));
   const ocupar = (x: number, y: number, ancho: number, alto: number) => {
@@ -51,7 +59,7 @@ function probar(cuantas: number, columnas: number, lados: readonly number[], pri
   let anterior = 0;
   let desde = 0;
 
-  function ubicar(posibles: readonly number[]): Lugar {
+  function ubicar(posibles: readonly number[]): Sitio {
     while (!fila(desde).includes(0)) desde++;
     for (let y = desde; ; y++)
       for (let x = 0; x < columnas; x++) {
@@ -78,23 +86,71 @@ function probar(cuantas: number, columnas: number, lados: readonly number[], pri
       }
   }
 
-  const lugares = Array.from({ length: cuantas }, (_, i) =>
+  return Array.from({ length: cuantas }, (_, i) =>
     ubicar(i === 0 && primero !== null ? [primero] : lados),
   );
-  return { lugares, filas: Math.max(0, ...lugares.map(({ y, lado }) => y + lado)) };
 }
 
-/** Más alto cuantos más tamaños mezcla, menos filas parejas forma y menos hueco deja. */
-function nota({ lugares, filas }: Acomodo, columnas: number): number {
+/** Cuánto puede crecer una foto, según su lado: más allá, se vería perdida en su fondo. */
+const MAS_ANCHO = 1.4;
+const MAS_ALTO = 1.7;
+
+/** Cada foto crece hacia los huecos que toca. `vacias` son las celdas que nadie pudo llenar. */
+function crecer(sitios: Sitio[], columnas: number, portada: boolean): Acomodo & { vacias: number } {
+  const filas = Math.max(...sitios.map(({ y, lado }) => y + lado));
+  const ocupada = new Uint8Array(columnas * filas);
+  const libre = (x: number, y: number, ancho: number, alto: number) => {
+    if (x < 0 || y < 0 || x + ancho > columnas || y + alto > filas) return false;
+    for (let j = y; j < y + alto; j++)
+      if (ocupada.subarray(j * columnas + x, j * columnas + x + ancho).includes(1)) return false;
+    return true;
+  };
+  const ocupar = (x: number, y: number, ancho: number, alto: number) => {
+    for (let j = y; j < y + alto; j++) ocupada.fill(1, j * columnas + x, j * columnas + x + ancho);
+  };
+  const lugares = sitios.map(({ x, y, lado }) => ({ x, y, ancho: lado, alto: lado }));
+  for (const { x, y, ancho, alto } of lugares) ocupar(x, y, ancho, alto);
+
+  // De a una celda por vuelta: así el hueco se reparte entre las que lo rodean.
+  // Una sola no tiene vecinas: se queda en 3:4.
+  for (let cambio = sitios.length > 1; cambio; ) {
+    cambio = false;
+    for (const [i, lugar] of lugares.entries()) {
+      // La inspo puede tener cualquier color de fondo: estirarla se notaría.
+      if (portada && i === 0) continue;
+      const { lado } = sitios[i]!;
+      const { x, y, ancho, alto } = lugar;
+      if (alto < lado * MAS_ALTO && libre(x, y + alto, ancho, 1)) {
+        ocupar(x, y + alto, ancho, 1);
+        lugar.alto++;
+      } else if (alto < lado * MAS_ALTO && libre(x, y - 1, ancho, 1)) {
+        ocupar(x, y - 1, ancho, 1);
+        lugar.y--;
+        lugar.alto++;
+      } else if (ancho < lado * MAS_ANCHO && libre(x + ancho, y, 1, alto)) {
+        ocupar(x + ancho, y, 1, alto);
+        lugar.ancho++;
+      } else if (ancho < lado * MAS_ANCHO && libre(x - 1, y, 1, alto)) {
+        ocupar(x - 1, y, 1, alto);
+        lugar.x--;
+        lugar.ancho++;
+      } else continue;
+      cambio = true;
+    }
+  }
+  return { lugares, filas, vacias: ocupada.reduce((suma, una) => suma + 1 - una, 0) };
+}
+
+/** Más alto cuantos más tamaños mezcla y menos filas parejas forma. Un hueco pesa más que todo eso. */
+function nota(sitios: Sitio[], { filas, vacias }: { filas: number; vacias: number }, columnas: number): number {
   const veces = new Map<number, number>();
-  for (const { lado } of lugares) veces.set(lado, (veces.get(lado) ?? 0) + 1 / lugares.length);
+  for (const { lado } of sitios) veces.set(lado, (veces.get(lado) ?? 0) + 1 / sitios.length);
   const variedad = [...veces.values()].reduce((suma, v) => suma - v * Math.log(v), 0);
-  const llenas = lugares.reduce((suma, { lado }) => suma + lado * lado, 0);
-  const parejas = lugares.filter((uno, i) => {
-    const previo = lugares[i - 1];
+  const parejas = sitios.filter((uno, i) => {
+    const previo = sitios[i - 1];
     return previo?.y === uno.y && previo.lado === uno.lado;
   }).length;
-  return llenas / (filas * columnas) + 0.35 * variedad - (0.6 * parejas) / lugares.length;
+  return 0.35 * variedad - (0.6 * parejas) / sitios.length - (4 * vacias) / (filas * columnas);
 }
 
 /**
@@ -106,8 +162,13 @@ export function acomodar(cuantas: number, columnas: number, semilla: number, pri
   const grupo = cuantas === 1 ? "una" : cuantas <= 4 ? "pocas" : cuantas <= 9 ? "varias" : "muchas";
   const lados = LADOS[columnas > 12 ? "ancho" : "angosto"][grupo];
   const azar = azarDe(semilla);
-  const intentos = Array.from({ length: cuantas > 30 ? 15 : 60 }, () =>
-    probar(cuantas, columnas, lados, primero, azar),
-  );
-  return intentos.reduce((mejor, uno) => (nota(uno, columnas) > nota(mejor, columnas) ? uno : mejor));
+  let mejor: Acomodo = { lugares: [], filas: 0 };
+  let suNota = -Infinity;
+  for (let i = 0; i < (cuantas > 30 ? 30 : 150); i++) {
+    const sitios = probar(cuantas, columnas, lados, primero, azar);
+    const uno = crecer(sitios, columnas, primero !== null);
+    const suya = nota(sitios, uno, columnas);
+    if (suya > suNota) [mejor, suNota] = [uno, suya];
+  }
+  return mejor;
 }

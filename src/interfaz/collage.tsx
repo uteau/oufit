@@ -48,10 +48,11 @@ export function Collage({ cosas, semilla, portada, decorativo }: PropsCollage) {
 
   useViaje(lista, claves, columnas, deLaLista);
 
-  const enSuSitio = ({ x, y, lado }: Lugar): CSSProperties => ({
+  const enSuSitio = ({ x, y, ancho, alto }: Lugar): CSSProperties => ({
     left: `${(x / columnas) * 100}%`,
     top: `${(y / filas) * 100}%`,
-    width: `${(lado / columnas) * 100}%`,
+    width: `${(ancho / columnas) * 100}%`,
+    height: `${(alto / filas) * 100}%`,
   });
 
   return (
@@ -82,6 +83,7 @@ interface Caja {
   x: number;
   y: number;
   ancho: number;
+  alto: number;
 }
 
 /** Lo que cambia de sitio viaja hasta el nuevo, y lo que llega aparece. */
@@ -101,13 +103,14 @@ function useViaje(lista: { current: HTMLUListElement | null }, claves: string, c
       const partida = partidas[i];
       if (partida === false || partida === undefined) continue;
       const llegada = cajas.get(uno)!;
-      if (partida && partida.x === llegada.x && partida.y === llegada.y && partida.ancho === llegada.ancho) continue;
+      if (partida && partida.x === llegada.x && partida.y === llegada.y && partida.ancho === llegada.ancho && partida.alto === llegada.alto)
+        continue;
       uno.animate(
         partida
           ? [
               {
                 transformOrigin: "0 0",
-                transform: `translate(${partida.x - llegada.x}px, ${partida.y - llegada.y}px) scale(${partida.ancho / llegada.ancho})`,
+                transform: `translate(${partida.x - llegada.x}px, ${partida.y - llegada.y}px) scale(${partida.ancho / llegada.ancho}, ${partida.alto / llegada.alto})`,
               },
               { transformOrigin: "0 0", transform: "none" },
             ]
@@ -124,13 +127,15 @@ function useViaje(lista: { current: HTMLUListElement | null }, claves: string, c
   }, [lista, claves, columnas, lugares]);
 }
 
-const cajaDe = ({ offsetLeft: x, offsetTop: y, offsetWidth: ancho }: HTMLElement): Caja => ({ x, y, ancho });
+const cajaDe = ({ offsetLeft: x, offsetTop: y, offsetWidth: ancho, offsetHeight: alto }: HTMLElement): Caja => ({
+  x, y, ancho, alto,
+});
 
 /** Dónde se veía: si aún viajaba, a mitad de camino. Null si acaba de llegar. */
 function partidaDe(elemento: HTMLElement, caja: Caja | undefined): Caja | null {
   if (!caja) return null;
-  const { a, e, f } = new DOMMatrixReadOnly(getComputedStyle(elemento).transform);
-  return { x: caja.x + e, y: caja.y + f, ancho: caja.ancho * a };
+  const { a, d, e, f } = new DOMMatrixReadOnly(getComputedStyle(elemento).transform);
+  return { x: caja.x + e, y: caja.y + f, ancho: caja.ancho * a, alto: caja.alto * d };
 }
 
 /** Con el mouse, las fotos cercanas se apartan un poco. El enlace no se mueve: el toque cae donde se apuntó. */

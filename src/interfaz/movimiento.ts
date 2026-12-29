@@ -15,11 +15,11 @@ export function crecerDesdeElOrigen(foto: HTMLElement): void {
   if (!desde || !conMovimiento()) return;
   const hasta = foto.getBoundingClientRect();
   // La foto se ve entera dentro de su cuadro: lo que cuenta es su alto visible, en 3:4.
-  const alto = Math.min(hasta.height, (hasta.width * 4) / 3);
+  const altoVisible = ({ width, height }: DOMRect) => Math.min(height, (width * 4) / 3);
   const x = desde.left + desde.width / 2 - (hasta.left + hasta.width / 2);
   const y = desde.top + desde.height / 2 - (hasta.top + hasta.height / 2);
   foto.animate(
-    [{ transform: `translate(${x}px, ${y}px) scale(${desde.height / alto})` }, { transform: "none" }],
+    [{ transform: `translate(${x}px, ${y}px) scale(${altoVisible(desde) / altoVisible(hasta)})` }, { transform: "none" }],
     { duration: 380, easing: "cubic-bezier(0.2, 0.9, 0.3, 1)" },
   );
 }

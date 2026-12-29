@@ -39,7 +39,7 @@ for (const [pantalla, viewport] of [
   test.describe(`en ${pantalla}`, () => {
     test.use({ viewport });
 
-    test("las prendas tienen distintos tamaños, no se enciman y caben a lo ancho", async ({ page, app }) => {
+    test("las prendas tienen distintos tamaños, no se enciman ni dejan huecos, y caben a lo ancho", async ({ page, app }) => {
       await llenar(page, app.url);
       await page.goto(app.url);
       await expect(enlaces(page)).toHaveCount(12);
@@ -53,6 +53,10 @@ for (const [pantalla, viewport] of [
             uno.y + uno.alto <= otro.y + 1 || otro.y + otro.alto <= uno.y + 1;
           expect(separados).toBe(true);
         }
+      const ancho = Math.max(...todos.map((uno) => uno.x + uno.ancho));
+      const alto = Math.max(...todos.map((uno) => uno.y + uno.alto));
+      const lleno = todos.reduce((suma, uno) => suma + uno.ancho * uno.alto, 0);
+      expect(lleno / (ancho * alto)).toBeGreaterThan(0.97);
       expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(viewport.width);
     });
   });
