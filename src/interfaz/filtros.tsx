@@ -81,7 +81,7 @@ export function HojaDeFiltros({ filtros, hayActivos, coincidencias }: PropsHoja)
   return (
     <dialog
       {...dialogo}
-      className="hoja"
+      className="hoja de-filtros"
       aria-labelledby="titulo-hoja"
       onClick={alTocar}
     >

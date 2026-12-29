@@ -1,13 +1,22 @@
 :root {
-  --tinta: #161616;
-  --tinta-suave: #5c5c5c;
-  --papel: #ffffff;
-  --linea: #dededb;
+  /* Verde botella y rosa. Las fotos son lo único claro: resaltan como copias sobre una mesa. */
+  --verde: #0f3b2e;
+  --verde-hondo: #08271e;
+  --verde-suave: #1d5443;
+  --rosa: #f9c6d5;
+  --rosa-suave: #dcb6c2;
+
+  --papel: var(--verde);
+  --tinta: var(--rosa);
+  --tinta-suave: var(--rosa-suave);
+  --suave: var(--verde-suave);
   /* El mismo de FONDO en src/closet/fotografo-local.ts: si difieren, se nota el borde de las fotos. */
   --fondo-foto: #f1f1ef;
-  --alerta: #a3180f;
+  --alerta: #ff9d7e;
+  --foco: #ffffff;
   --margen: 16px;
-  --revista: var(--letra-revista), Didot, "Bodoni MT", Georgia, serif;
+  --radio: 4px;
+  --titulos: var(--letra-titulos), Georgia, serif;
 }
 
 * { box-sizing: border-box; margin: 0; }
@@ -21,15 +30,15 @@ body {
   flex-direction: column;
   background: var(--papel);
   color: var(--tinta);
-  font: 400 1rem/1.5 system-ui, sans-serif;
+  font: 400 1rem/1.5 var(--letra-textos), system-ui, sans-serif;
 }
 
-/* La letra se afina sola al crecer. En tamaños medianos se limita, para que no pierda trazos. */
-h1, h2 { font-family: var(--revista); font-weight: 400; text-wrap: balance; }
-h2 { font-variation-settings: "opsz" 24; }
-.pie .nombre, .opciones legend, .comparacion figcaption, .guia li::before { font-variation-settings: "opsz" 11; }
-h1 { font-size: 4rem; line-height: 0.9; letter-spacing: -0.03em; }
-h2 { font-size: 2.25rem; line-height: 1.05; letter-spacing: -0.01em; }
+h1, h2 { font-family: var(--titulos); font-weight: 400; text-wrap: balance; }
+h1 { font-size: 2.75rem; line-height: 1; letter-spacing: -0.03em; }
+h2 { font-size: 2.25rem; line-height: 1.1; letter-spacing: -0.02em; }
+
+/* Se oye, no se ve. */
+.solo-lector { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 
 .cabecera, main, .acciones, .barra > p, .filtros-activos { width: 100%; margin-inline: auto; }
 .cabecera, main { max-width: 1600px; }
@@ -39,10 +48,10 @@ h2 { font-size: 2.25rem; line-height: 1.05; letter-spacing: -0.01em; }
 .cabecera {
   display: flex;
   flex-wrap: wrap;
-  align-items: flex-end;
+  align-items: center;
   justify-content: space-between;
   column-gap: 16px;
-  padding: 20px var(--margen) 12px;
+  padding: 12px var(--margen);
 }
 .secciones { display: flex; gap: 20px; }
 .secciones a { display: grid; place-items: center; min-height: 44px; color: var(--tinta-suave); text-decoration: none; }
@@ -60,8 +69,11 @@ main { flex: 1; padding: 0 var(--margen) 32px; }
 }
 .indice > p { padding-block: 10px; }
 .indice details[open] { flex-basis: 100%; }
+.revolver { min-height: 44px; padding: 0; border: 0; background: none; color: var(--tinta); font: inherit; font-weight: 600; text-decoration: underline; text-underline-offset: 5px; cursor: pointer; }
+.revolver:hover { text-decoration-thickness: 2px; }
 
 .completar { max-width: 34rem; padding-bottom: 16px; }
+.completar > .boton { width: fit-content; }
 .completar > p { padding-bottom: 10px; }
 .completar > p:focus { outline: none; }
 .completar .acciones { grid-auto-columns: 1fr; }
@@ -72,11 +84,42 @@ main { flex: 1; padding: 0 var(--margen) 32px; }
 
 .guia { display: grid; gap: 14px; padding: 0; list-style: none; counter-reset: paso; }
 .guia li { display: grid; grid-template-columns: 2rem 1fr; align-items: baseline; counter-increment: paso; }
-.guia li::before { content: counter(paso); font: 400 1.5rem/1 var(--revista); }
+.guia li::before { content: counter(paso); font: 400 1.5rem/1 var(--titulos); }
 summary { width: fit-content; padding-block: 10px; cursor: pointer; }
 .ayuda .guia { max-width: 34rem; padding-block: 8px 24px; color: var(--tinta); }
 
-/* En el celular las fotos llegan al borde de la pantalla. */
+/* Copias de distintos tamaños sobre la mesa. Dónde va cada una lo calcula acomodar.ts. */
+.collage { position: relative; margin-inline: calc(4px - var(--margen)); }
+.collage > ul { padding: 0; list-style: none; }
+.collage .prenda, .portada { position: absolute; padding: 3px; }
+.collage .prenda:hover, .collage .prenda:focus-within { z-index: 1; }
+.collage .prenda > * { position: relative; height: auto; }
+.collage .marco { position: relative; overflow: hidden; border-radius: var(--radio); transition: translate 0.25s ease-out; }
+.collage .marco img { transition: scale 0.3s; }
+.collage :is(a, button):hover img { scale: 1.03; }
+.collage :is(a, button):active img { scale: 0.97; }
+.portada { aspect-ratio: 3 / 4; }
+.inspo { display: block; width: 100%; height: 100%; border-radius: var(--radio); background: var(--suave); object-fit: contain; }
+
+/* Solo lo que el dueño debe saber de una foto: qué le pasa, o en qué se aparta de la inspo. */
+.estado {
+  position: absolute;
+  inset: auto 6px 6px;
+  padding: 5px 8px;
+  border-radius: var(--radio);
+  background: var(--papel);
+  color: var(--tinta);
+  font-size: 0.8125rem;
+  line-height: 1.25;
+}
+.prenda[data-estado="error"] .estado { background: var(--alerta); color: var(--papel); }
+.incompleta { position: absolute; top: 8px; right: 8px; width: 12px; height: 12px; border: 2px solid var(--fondo-foto); border-radius: 50%; background: #c2255c; }
+.hueco .marco { background: var(--suave); }
+.falta { position: absolute; inset: 0; display: grid; align-content: center; gap: 6px; padding: 12px 12px 40px; font-size: 0.9375rem; line-height: 1.25; }
+.accion { position: absolute; top: 6px; right: 6px; width: 28px; height: 28px; padding: 6px; border-radius: 50%; background: var(--papel); fill: none; stroke: var(--tinta); stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+.hueco .accion { inset: auto auto 8px 8px; background: var(--tinta); stroke: var(--papel); }
+
+/* Para elegir entre prendas parecidas, en cambio, van parejas y con su nombre. */
 .cuadricula {
   display: grid;
   grid-template-columns: repeat(auto-fill, minmax(min(150px, 45%), 1fr));
@@ -106,16 +149,13 @@ summary { width: fit-content; padding-block: 10px; cursor: pointer; }
 .marco img { display: block; width: 100%; height: 100%; object-fit: contain; }
 .prenda[data-estado="procesando"] img { opacity: 0.5; }
 .pie { display: grid; padding: 10px 12px 28px; color: var(--tinta-suave); font-size: 0.875rem; line-height: 1.4; }
-.pie .nombre { color: var(--tinta); font: 400 1.25rem/1.2 var(--revista); }
-.prenda[data-estado="error"] .estado { color: var(--alerta); }
-.incompleta, .cambiar { width: fit-content; border-bottom: 1px solid; color: var(--tinta); }
+.pie .nombre { color: var(--tinta); font-size: 1rem; font-weight: 600; }
 
 /* El resultado de recrear: la inspo arriba y las prendas debajo. */
 .oufit [role="status"], .oufit [role="status"] > p + p { margin-top: 8px; }
 .reintentar { margin-top: 12px; }
-.inspo { display: block; width: 100%; max-height: 56dvh; margin-block: 16px; background: var(--fondo-foto); object-fit: contain; }
-.hueco .marco { border: 1px dashed var(--tinta-suave); background: none; }
-.fuera { max-width: 34rem; color: var(--tinta-suave); }
+.oufit .collage { margin-top: 16px; }
+.fuera { max-width: 34rem; margin-top: 16px; color: var(--tinta-suave); }
 
 .guardados h2 { padding-block: 8px 16px; }
 .guardados h2:focus, .mensaje h2:focus, .oufit h2:focus, .cambio-de-pieza h2:focus { outline: none; }
@@ -125,9 +165,9 @@ summary { width: fit-content; padding-block: 10px; cursor: pointer; }
 .barra {
   position: sticky;
   bottom: 0;
+  z-index: 2;
   padding: 12px var(--margen) calc(12px + env(safe-area-inset-bottom));
   background: var(--papel);
-  border-top: 1px solid var(--linea);
 }
 /* Con un oufit a la vista, lo que queda al alcance es guardarlo: subir otra inspo va al final. */
 .barra.al-final { position: static; }
@@ -140,7 +180,7 @@ summary { width: fit-content; padding-block: 10px; cursor: pointer; }
 
 /* Se reparten en varias líneas para que se vean todos; si son muchísimos, se desplazan. */
 .filtros-activos { display: flex; flex-wrap: wrap; gap: 8px; max-height: 164px; padding-bottom: 10px; overflow-y: auto; }
-.opcion.activa { background: var(--tinta); border-color: var(--tinta); color: var(--papel); font: inherit; }
+.opcion.activa { border: 0; background: var(--tinta); color: var(--papel); font: inherit; }
 .quitar-filtros { min-height: 44px; padding: 0 10px 0 0; border: 0; background: none; color: inherit; font: inherit; text-decoration: underline; cursor: pointer; }
 
 .boton {
@@ -149,24 +189,29 @@ summary { width: fit-content; padding-block: 10px; cursor: pointer; }
   place-items: center;
   min-height: 52px;
   padding: 8px 10px;
-  border: 1px solid var(--tinta);
-  background: var(--papel);
+  border: 0;
+  border-radius: var(--radio);
+  background: var(--suave);
   color: var(--tinta);
   font: inherit;
   font-size: 0.9375rem;
+  font-weight: 600;
   text-align: center;
   cursor: pointer;
+  transition: scale 0.12s, filter 0.12s;
 }
+.boton:hover { filter: brightness(1.1); }
+.boton:active { scale: 0.97; }
 .boton.principal { background: var(--tinta); color: var(--papel); }
 .boton input { position: absolute; inset: 0; width: 100%; opacity: 0; cursor: pointer; }
 .boton:disabled, .boton[aria-disabled="true"], .boton:has(:disabled) { opacity: 0.5; }
-.boton.peligro { border-color: var(--alerta); background: var(--alerta); color: var(--papel); }
+.boton.peligro { background: var(--alerta); color: var(--papel); }
 :focus-visible, .opcion:has(:focus-visible), .boton:has(:focus-visible) {
-  outline: 3px solid #2f6fde;
+  outline: 3px solid var(--foco);
   outline-offset: 2px;
 }
-/* Las fotos llegan al borde de la pantalla: por fuera, el foco quedaría cortado. */
-.prenda a:focus-visible, .prenda button:focus-visible { outline-offset: -3px; }
+/* Sobre una foto clara, el blanco no se ve: el foco va por fuera, separado por el verde. */
+.collage .prenda :is(a, button):focus-visible { outline-offset: 1px; border-radius: var(--radio); }
 
 /* El detalle ocupa toda la pantalla, con sus acciones siempre a la vista. */
 html:has(dialog[open]) { overflow: hidden; }
@@ -190,9 +235,11 @@ html:has(dialog[open]) { overflow: hidden; }
   position: absolute;
   bottom: 12px;
   left: 12px;
-  width: 76px;
-  padding: 0;
-  border: 1px solid var(--tinta);
+  width: 80px;
+  padding: 2px;
+  border: 0;
+  border-radius: var(--radio);
+  overflow: hidden;
   background: var(--papel);
   color: var(--tinta);
   font: inherit;
@@ -202,7 +249,7 @@ html:has(dialog[open]) { overflow: hidden; }
 .foto-detalle .miniatura img { height: 84px; object-fit: cover; }
 .comparacion { display: grid; grid-template: minmax(0, 1fr) auto / 1fr 1fr; gap: 2px; }
 .comparacion figure { display: flex; flex-direction: column; min-width: 0; min-height: 0; }
-.comparacion figcaption { padding: 12px 8px 8px; font: 400 1.25rem/1.2 var(--revista); text-align: center; }
+.comparacion figcaption { padding: 12px 8px 8px; color: var(--papel); font: 400 1.25rem/1.2 var(--titulos); text-align: center; }
 .comparacion img { flex: 1; min-height: 0; }
 .comparacion .boton { grid-column: 1 / -1; justify-self: center; min-height: 44px; margin: 8px; }
 .cambiar-foto { margin: 8px 0 0; }
@@ -233,7 +280,7 @@ html:has(dialog[open]) { overflow: hidden; }
   min-height: 0;
   overflow: hidden;
   container-type: size;
-  background: var(--tinta);
+  background: var(--verde-hondo);
 }
 .foto-recorte {
   position: relative;
@@ -246,7 +293,7 @@ html:has(dialog[open]) { overflow: hidden; }
 .marco-de-recorte {
   position: absolute;
   /* La sombra oscurece lo que queda fuera. */
-  box-shadow: 0 0 0 1px var(--papel), 0 0 0 200vmax rgb(0 0 0 / 0.65);
+  box-shadow: 0 0 0 1px var(--tinta), 0 0 0 200vmax rgb(0 0 0 / 0.65);
   cursor: move;
   touch-action: none;
   user-select: none;
@@ -254,9 +301,9 @@ html:has(dialog[open]) { overflow: hidden; }
 }
 .borde, .esquina { position: absolute; width: 44px; height: 44px; }
 .borde { display: grid; place-items: center; }
-.borde::before { content: ""; width: 28px; height: 5px; border: 1px solid var(--tinta); background: var(--papel); }
+.borde::before { content: ""; width: 28px; height: 5px; border: 1px solid var(--papel); background: var(--tinta); }
 .borde input { position: absolute; inset: 0; width: 100%; height: 100%; margin: 0; opacity: 0; pointer-events: none; }
-.borde:has(:focus-visible)::before { outline: 3px solid #2f6fde; outline-offset: 2px; }
+.borde:has(:focus-visible)::before { outline: 3px solid var(--foco); outline-offset: 2px; }
 .borde[data-lado="arriba"], .borde[data-lado="abajo"] { left: 22px; width: calc(100% - 44px); cursor: ns-resize; }
 .borde[data-lado="izquierda"], .borde[data-lado="derecha"] { top: 22px; height: calc(100% - 44px); cursor: ew-resize; }
 .borde[data-lado="izquierda"]::before, .borde[data-lado="derecha"]::before { width: 5px; height: 28px; }
@@ -266,7 +313,7 @@ html:has(dialog[open]) { overflow: hidden; }
 .borde[data-lado="derecha"], .esquina[data-lados~="derecha"] { right: -22px; }
 .esquina { cursor: nwse-resize; }
 .esquina[data-lados="derecha arriba"], .esquina[data-lados="izquierda abajo"] { cursor: nesw-resize; }
-.esquina::before { content: ""; position: absolute; inset: 14px; border: 1px solid var(--tinta); background: var(--papel); }
+.esquina::before { content: ""; position: absolute; inset: 14px; border: 1px solid var(--papel); background: var(--tinta); }
 
 /* Los filtros suben desde abajo y dejan ver parte del clóset. */
 .hoja {
@@ -279,7 +326,11 @@ html:has(dialog[open]) { overflow: hidden; }
   background: var(--papel);
   color: var(--tinta);
 }
-.hoja::backdrop { background: rgb(0 0 0 / 0.4); }
+.hoja::backdrop { background: rgb(0 0 0 / 0.5); }
+/* Mientras se filtra, la ropa se ve moverse por encima de la hoja. */
+.de-filtros { max-height: 60dvh; box-shadow: 0 -12px 40px rgb(0 0 0 / 0.45); }
+.de-filtros::backdrop { background: none; }
+.de-filtros .contenido-hoja { margin-top: 0; padding-top: 20px; }
 .hoja[open] { display: flex; flex-direction: column; }
 .contenido-hoja { flex: 1; min-height: 0; padding: 0 var(--margen) 20px; overflow-y: auto; }
 
@@ -289,12 +340,12 @@ html:has(dialog[open]) { overflow: hidden; }
 .cambio-de-pieza > .boton { width: 100%; margin-top: 12px; }
 /* Más pequeñas que en el clóset: así se ven varias sin desplazarse. */
 .cambio-de-pieza .cuadricula { grid-template-columns: repeat(auto-fill, minmax(110px, 1fr)); }
-.cambio-de-pieza h3 { padding-block: 16px 10px; font: 400 1.25rem/1.2 var(--revista); }
+.cambio-de-pieza h3 { padding-block: 16px 10px; font: 400 1.25rem/1.2 var(--titulos); }
 
 .etiquetas { display: grid; gap: 24px; margin-top: 24px; }
 .opciones { display: flex; flex-wrap: wrap; gap: 8px; min-width: 0; padding: 0; border: 0; }
-.opciones legend { padding: 0 0 10px; font: 400 1.25rem/1.2 var(--revista); }
-.nota { color: var(--tinta-suave); font: 400 0.875rem/1.2 system-ui, sans-serif; }
+.opciones legend { padding: 0 0 10px; font: 400 1.25rem/1.2 var(--titulos); }
+.nota { color: var(--tinta-suave); font: 400 0.875rem/1.3 var(--letra-textos), system-ui, sans-serif; }
 .opcion {
   position: relative;
   display: inline-flex;
@@ -302,25 +353,27 @@ html:has(dialog[open]) { overflow: hidden; }
   gap: 8px;
   min-height: 44px;
   padding: 0 14px;
-  border: 1px solid var(--linea);
+  border-radius: var(--radio);
+  background: var(--suave);
   font-size: 0.9375rem;
   cursor: pointer;
 }
 .opcion input { position: absolute; inset: 0; width: 100%; height: 100%; margin: 0; opacity: 0; cursor: pointer; }
-.opcion:has(:checked) { border-color: var(--tinta); background: var(--tinta); color: var(--papel); }
+.opcion:has(:checked) { background: var(--tinta); color: var(--papel); }
 /* Aún por confirmar: marcada, pero no rellena como las que fijó el dueño. */
-.opciones[data-sugeridos="true"] .opcion:has(:checked) { border: 2px dashed var(--tinta); padding: 0 13px; background: var(--fondo-foto); color: var(--tinta); }
-.muestra { width: 16px; height: 16px; border: 1px solid #b9b9b5; border-radius: 50%; }
+.opciones[data-sugeridos="true"] .opcion:has(:checked) { outline: 1px dashed var(--tinta); outline-offset: -4px; background: var(--suave); color: var(--tinta); }
+.opciones[data-sugeridos="true"] .opcion:has(:focus-visible) { outline: 3px solid var(--foco); outline-offset: 2px; }
+.muestra { width: 16px; height: 16px; border: 1px solid rgb(255 255 255 / 0.6); border-radius: 50%; }
+.opcion:has(:checked) .muestra { border-color: rgb(0 0 0 / 0.35); }
 
 @media (min-width: 700px) {
   :root { --margen: 40px; }
-  h1 { font-size: 6rem; }
+  h1 { font-size: 4rem; }
   h2 { font-size: 3rem; }
-  .cabecera { padding-block: 32px 16px; }
+  .cabecera { padding-block: 24px 16px; }
+  .collage { margin-inline: -3px; }
   .cuadricula { grid-template-columns: repeat(auto-fill, minmax(230px, 1fr)); gap: 0 12px; margin-inline: 0; }
   .pie { padding-inline: 0; }
-  /* Aquí hay espacio entre las fotos: por dentro, el foco pisaría el texto. */
-  .prenda a:focus-visible, .prenda button:focus-visible { outline-offset: 2px; }
   .barra { padding-block: 16px; }
   .acciones { grid-auto-columns: minmax(180px, max-content); justify-content: center; }
   .barra > p, .pregunta { text-align: center; }
@@ -331,4 +384,11 @@ html:has(dialog[open]) { overflow: hidden; }
   .contenido-detalle { display: grid; grid-template-columns: 1fr 1fr; overflow: hidden; }
   .foto-detalle { height: auto; min-height: 0; }
   .datos-detalle { max-width: 44rem; padding-block: 48px; overflow-y: auto; }
+  /* A un lado, para ver el collage entero mientras se filtra. */
+  .de-filtros { width: 27rem; height: 100dvh; max-height: none; margin: 0 0 0 auto; }
+  .de-filtros .acciones { grid-auto-columns: 1fr; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  * { transition: none !important; }
 }

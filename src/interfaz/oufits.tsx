@@ -6,6 +6,8 @@ import type { OufitJson, OufitsJson, PiezaJson } from "@/api/contrato";
 import { AccionesDelDetalle } from "./acciones-del-detalle";
 import { BotonDeFoto } from "./boton-de-foto";
 import { CambioDePieza } from "./cambio-de-pieza";
+import { Collage } from "./collage";
+import { numeroDe } from "./acomodar";
 import { pideOtraPestana } from "./direccion";
 import {
   abrirOufit, cerrarOufit, direccionDeOufit, estaElOufitAbierto, useOufitAbierto,
@@ -268,9 +270,11 @@ function Guardados({ oufits, titulo, alAbrir }: PropsGuardados) {
       <h2 ref={titulo} tabIndex={-1}>
         Tus oufits
       </h2>
-      <ul className="cuadricula" role="list">
-        {oufits.map((oufit) => (
-          <li key={oufit.id} className="prenda">
+      <Collage
+        semilla={1}
+        cosas={oufits.map((oufit) => ({
+          clave: oufit.id,
+          contenido: (
             <a href={direccionDeOufit(oufit.id, parametros)} onClick={(e) => abrir(e, oufit.id)}>
               <span className="marco">
                 <img
@@ -280,17 +284,13 @@ function Guardados({ oufits, titulo, alAbrir }: PropsGuardados) {
                   decoding="async"
                 />
               </span>
-              <span className="pie">
-                {/* El texto de la foto ya lo dice. */}
-                <span className="nombre" aria-hidden="true">
-                  {conMayuscula(diaDe(oufit.creadoEn))}
-                </span>
-                <span>{oufit.estado === "listo" ? cuantasPiezas(oufit) : BUSCANDO_EN_TU_CLOSET}</span>
+              <span className={oufit.estado === "listo" ? "solo-lector" : "estado"}>
+                {oufit.estado === "listo" ? cuantasPiezas(oufit) : BUSCANDO_EN_TU_CLOSET}
               </span>
             </a>
-          </li>
-        ))}
-      </ul>
+          ),
+        }))}
+      />
     </section>
   );
 }
@@ -457,15 +457,14 @@ function Oufit({ oufit, titulo, reintento, alTocar }: PropsOufit) {
           Reintentar
         </button>
       )}
-      <img className="inspo" src={inspo} alt="La inspo" />
-      {estado === "listo" && (
-        // Sin viñetas, Safari deja de anunciarla como lista si no se dice el rol.
-        <ul className="cuadricula" role="list">
-          {piezas.map((pieza, i) => (
-            <Pieza key={i} pieza={pieza} alTocar={() => alTocar(i)} />
-          ))}
-        </ul>
-      )}
+      <Collage
+        semilla={numeroDe(oufit.id)}
+        portada={<img className="inspo" src={inspo} alt="La inspo" />}
+        cosas={(estado === "listo" ? piezas : []).map((pieza, i) => ({
+          clave: String(i),
+          contenido: <Pieza pieza={pieza} alTocar={() => alTocar(i)} />,
+        }))}
+      />
       <Fuera {...oufit.fuera} />
     </article>
   );
@@ -475,27 +474,27 @@ function Oufit({ oufit, titulo, reintento, alTocar }: PropsOufit) {
 function Pieza({ pieza, alTocar }: { pieza: PiezaJson; alTocar: () => void }) {
   const { prenda, diferencia, hueco, enLaInspo } = pieza;
   return (
-    <li className={prenda ? "prenda" : "prenda hueco"}>
-      <button type="button" onClick={alTocar}>
-        <span className="marco">
-          {prenda && (
-            <img
-              src={prenda.miniaturas.catalogo ?? prenda.miniaturas.original}
-              alt={nombreConClase(prenda)}
-            />
-          )}
+    <button type="button" className={prenda ? undefined : "hueco"} onClick={alTocar}>
+      <span className="marco">
+        {prenda && (
+          <img
+            src={prenda.miniaturas.catalogo ?? prenda.miniaturas.original}
+            alt={nombreConClase(prenda)}
+          />
+        )}
+      </span>
+      {diferencia && <span className="estado">{conMayuscula(diferencia)}</span>}
+      {hueco && (
+        <span className="falta">
+          <span>{hueco.texto}</span>
+          {hueco.motivo !== "sin_parecidas" && <span>En la inspo: {enLaInspo}</span>}
         </span>
-        <span className="pie">
-          {/* El texto de la foto ya lo dice. */}
-          <span className="nombre" aria-hidden={prenda ? true : undefined}>
-            {prenda ? nombreConClase(prenda) : hueco?.texto}
-          </span>
-          {diferencia && <span>{conMayuscula(diferencia)}</span>}
-          {hueco && hueco.motivo !== "sin_parecidas" && <span>En la inspo: {enLaInspo}</span>}
-          <span className="cambiar">{prenda ? "Cambiar" : "Elegir una"}</span>
-        </span>
-      </button>
-    </li>
+      )}
+      <span className="solo-lector">{prenda ? "Cambiar" : "Elegir una"}</span>
+      <svg className="accion" viewBox="0 0 24 24" aria-hidden="true">
+        <path d={prenda ? "M7 7h11l-3-3M17 17H6l3 3" : "M12 5v14M5 12h14"} />
+      </svg>
+    </button>
   );
 }
 

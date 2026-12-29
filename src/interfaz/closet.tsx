@@ -5,6 +5,7 @@ import { Suspense, useEffect, useRef, type MouseEvent } from "react";
 import type { PrendaJson } from "@/api/contrato";
 import { coincide } from "@/closet/filtros";
 import { BotonDeFoto } from "./boton-de-foto";
+import { Collage } from "./collage";
 import { CompletarEtiquetas } from "./completar-etiquetas";
 import { DetalleAbierto } from "./detalle";
 import { pideOtraPestana } from "./direccion";
@@ -12,6 +13,7 @@ import { FiltrosActivos, HojaDeFiltros } from "./filtros";
 import {
   abrirHojaDeFiltros, filtrosPuestos, quitarFiltros, useFiltros, useHojaDeFiltros,
 } from "./filtros-activos";
+import { recordarOrigen } from "./movimiento";
 import { SeccionOufits } from "./oufits";
 import { abrirPrenda, direccionDe } from "./prenda-abierta";
 import { salirDeOufits, Secciones, useEnOufits } from "./secciones";
@@ -21,6 +23,7 @@ import {
 import { useCloset } from "./use-closet";
 import { useDescarte } from "./use-descarte";
 import { hayDialogoAbierto } from "./use-dialogo";
+import { useOrden } from "./use-orden";
 import { useOufits } from "./use-oufits";
 import { useRecreacion } from "./use-recreacion";
 
@@ -54,8 +57,30 @@ function ClosetAbierto() {
   const hojaAbierta = useHojaDeFiltros();
   const botonFiltrar = useRef<HTMLButtonElement>(null);
   const vacio = prendas?.length === 0;
-  const visibles = prendas?.filter((p) => coincide(p.etiquetas, filtros)) ?? [];
+  const puestos = activos.map(({ campo, valor }) => `${campo} ${valor}`).toSorted().join(", ");
+  const { semilla, ordenar, revolver } = useOrden(puestos);
+  const visibles = ordenar(prendas?.filter((p) => coincide(p.etiquetas, filtros)) ?? []);
   const hayActivos = activos.length > 0;
+
+  // Al filtrar, la ropa se reordena desde arriba: con la hoja abierta, justo por encima de ella.
+  const collage = useRef<HTMLDivElement>(null);
+  const antes = useRef(puestos);
+  useEffect(() => {
+    if (antes.current === puestos) return;
+    antes.current = puestos;
+    window.scrollTo(0, hojaAbierta ? (collage.current?.offsetTop ?? 0) : 0);
+  }, [puestos, hojaAbierta]);
+
+  // Al cerrar la hoja, el navegador repone el desplazamiento de antes de filtrar, que ya no sirve.
+  useEffect(() => {
+    if (!hojaAbierta) return;
+    const alAbrir = antes.current;
+    return () => {
+      requestAnimationFrame(() => {
+        if (antes.current !== alAbrir) window.scrollTo(0, 0);
+      });
+    };
+  }, [hojaAbierta]);
 
   // La prenda nueva llega sin etiquetas: los filtros que había al subirla la ocultarían.
   const porQuitar = useRef<string | null>(null);
@@ -125,15 +150,28 @@ function ClosetAbierto() {
                 <summary>Cómo fotografiar</summary>
                 <Guia />
               </details>
+              {visibles.length > 1 && (
+                <button
+                  type="button"
+                  className="revolver"
+                  onClick={() => revolver(prendas.map((p) => p.creadaEn).toSorted().at(-1)!)}
+                >
+                  Revolver
+                </button>
+              )}
             </div>
             <CompletarEtiquetas {...closet} />
             {visibles.length > 0 ? (
-              // Sin viñetas, Safari deja de anunciarla como lista si no se dice el rol.
-              <ul className="cuadricula" role="list">
-                {visibles.map((prenda) => (
-                  <Prenda key={prenda.id} prenda={prenda} />
-                ))}
-              </ul>
+              <div ref={collage}>
+                <Collage
+                  semilla={semilla}
+                  cosas={visibles.map((prenda) => ({
+                    clave: prenda.id,
+                    contenido: <Prenda prenda={prenda} />,
+                    atributos: { "data-estado": prenda.estado },
+                  }))}
+                />
+              </div>
             ) : (
               <section className="mensaje">
                 <h2>Ninguna prenda coincide</h2>
@@ -200,18 +238,21 @@ function Cabecera({ alSalirDeOufits }: { alSalirDeOufits?: () => void }) {
   );
 }
 
-/** Los cuadros vacíos ocupan el lugar de las fotos, para que nada salte cuando lleguen. */
+/** Los cuadros vacíos ocupan el lugar de las fotos, para que se vea que algo va a llegar. */
 function Abriendo() {
   return (
     <>
       <div className="indice">
         <p role="status">Abriendo tu clóset…</p>
       </div>
-      <div className="cuadricula" aria-hidden="true">
-        {Array.from({ length: 10 }, (_, i) => (
-          <div key={i} className="marco" />
-        ))}
-      </div>
+      <Collage
+        decorativo
+        semilla={1}
+        cosas={Array.from({ length: 10 }, (_, i) => ({
+          clave: String(i),
+          contenido: <div className="marco" />,
+        }))}
+      />
     </>
   );
 }
@@ -226,6 +267,7 @@ function Guia() {
   );
 }
 
+/** Solo la foto: lo que es se ve. Sus etiquetas las dice el lector de pantalla, y las muestra el detalle. */
 function Prenda({ prenda }: { prenda: PrendaJson }) {
   const parametros = useSearchParams();
   const estado = prenda.estado === "procesando" ? "Procesando…" : prenda.error;
@@ -235,34 +277,31 @@ function Prenda({ prenda }: { prenda: PrendaJson }) {
   function abrir(evento: MouseEvent) {
     if (pideOtraPestana(evento)) return;
     evento.preventDefault();
+    recordarOrigen(evento.currentTarget.querySelector("img"));
     abrirPrenda(prenda.id);
   }
 
   return (
-    <li className="prenda" data-estado={prenda.estado}>
-      <a href={direccionDe(prenda.id, parametros)} onClick={abrir}>
-        <span className="marco">
-          <img
-            src={prenda.miniaturas.catalogo ?? prenda.miniaturas.original}
-            alt={`${nombreDe(prenda)}, subida el ${diaDeSubida(prenda)}`}
-            loading="lazy"
-            decoding="async"
-          />
-        </span>
-        <span className="pie">
-          {/* El texto de la foto ya lo dice. */}
-          <span className="nombre" aria-hidden="true">
-            {nombreDe(prenda)}
+    <a href={direccionDe(prenda.id, parametros)} onClick={abrir}>
+      <span className="marco">
+        <img
+          src={prenda.miniaturas.catalogo ?? prenda.miniaturas.original}
+          alt={`${nombreDe(prenda)}, subida el ${diaDeSubida(prenda)}`}
+          loading="lazy"
+          decoding="async"
+        />
+      </span>
+      {estado && <span className="estado">{estado}</span>}
+      {pie && !estado && <span className="solo-lector">{pie}</span>}
+      {incompleta &&
+        prenda.estado !== "procesando" &&
+        (prenda.etiquetando ? (
+          <span className="estado">{BUSCANDO_SUGERENCIAS}</span>
+        ) : (
+          <span className="incompleta" title="Faltan etiquetas">
+            <span className="solo-lector">Faltan etiquetas</span>
           </span>
-          {estado && <span className="estado">{estado}</span>}
-          {pie && !estado && <span>{pie}</span>}
-          {incompleta && prenda.estado !== "procesando" && (
-            <span className={prenda.etiquetando ? undefined : "incompleta"}>
-              {prenda.etiquetando ? BUSCANDO_SUGERENCIAS : "Faltan etiquetas"}
-            </span>
-          )}
-        </span>
-      </a>
-    </li>
+        ))}
+    </a>
   );
 }

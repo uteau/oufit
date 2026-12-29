@@ -1,10 +1,11 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import type { PrendaJson } from "@/api/contrato";
 import { CLASES } from "@/closet/etiquetas";
 import { AccionesDelDetalle } from "./acciones-del-detalle";
 import { BotonDeFoto } from "./boton-de-foto";
+import { crecerDesdeElOrigen } from "./movimiento";
 import { Opciones } from "./opciones";
 import { cerrarPrenda, estaAbierta, usePrendaAbierta } from "./prenda-abierta";
 import { BUSCANDO_SUGERENCIAS, diaDeSubida, nombreDe, preguntaAlBorrar } from "./textos";
@@ -57,10 +58,13 @@ function Detalle({
 }: PropsDetalle) {
   const ocupada = cambioDeFoto !== undefined || prenda.estado === "procesando";
   const dialogo = useDialogo(cerrarPrenda);
+  const contenido = useRef<HTMLDivElement>(null);
+  // Después de abrir el diálogo: antes, la foto no tiene medidas.
+  useLayoutEffect(() => crecerDesdeElOrigen(contenido.current!.querySelector("img")!), []);
 
   return (
     <dialog {...dialogo} className="detalle" aria-labelledby="titulo-detalle">
-      <div className="contenido-detalle">
+      <div className="contenido-detalle" ref={contenido}>
         <Fotos prenda={prenda} ocupada={ocupada} />
         <div className="datos-detalle">
           <h2 id="titulo-detalle">{nombreDe(prenda)}</h2>

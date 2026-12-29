@@ -3,12 +3,18 @@ import type { ReactNode } from "react";
 import localFont from "next/font/local";
 import "./estilos.css";
 
-/** Va incluida en la app: los celulares no traen una letra de este estilo. */
-const revista = localFont({
-  src: "./fuentes/bodoni-moda.woff2",
-  weight: "400 900",
-  variable: "--letra-revista",
+/** Van incluidas en la app: los celulares no las traen. */
+const titulos = localFont({
+  src: "./fuentes/young-serif.woff2",
+  weight: "400",
+  variable: "--letra-titulos",
   adjustFontFallback: "Times New Roman",
+});
+
+const textos = localFont({
+  src: "./fuentes/figtree.woff2",
+  weight: "300 900",
+  variable: "--letra-textos",
 });
 
 export const metadata: Metadata = {
@@ -20,12 +26,12 @@ export const viewport: Viewport = {
   width: "device-width",
   initialScale: 1,
   viewportFit: "cover",
-  themeColor: "#ffffff",
+  themeColor: "#0f3b2e",
 };
 
 export default function Layout({ children }: { children: ReactNode }) {
   return (
-    <html lang="es" className={revista.variable}>
+    <html lang="es" className={`${titulos.variable} ${textos.variable}`}>
       <body>{children}</body>
     </html>
   );

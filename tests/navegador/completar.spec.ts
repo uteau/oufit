@@ -109,7 +109,7 @@ test.describe("si la IA no da lo que falta", () => {
     });
     await expect(prendas).toHaveCount(2);
     const nueva = prendas.first();
-    await expect(nueva).toContainText("Abrigo");
+    await expect(nueva.getByRole("link", { name: /^Abrigo, subida el/ })).toBeVisible();
     await expect(completar).toBeHidden();
     await nueva.getByRole("link").click();
     await opcion(detalle, "Tipo", "Vestido").check();
