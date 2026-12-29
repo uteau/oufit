@@ -1,4 +1,4 @@
-# oufit
+# Oufit
 
 Tu clóset en fotos, y oufits armados con la ropa que ya tienes. Fotografías una prenda con el celular y oufit la recorta y la deja como foto de catálogo. Después le muestras un conjunto que te gusta, y te dice con qué prendas tuyas recrearlo y qué te falta.
 
