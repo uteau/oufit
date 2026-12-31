@@ -46,7 +46,8 @@ export function Collage({ cosas, semilla, portada, decorativo }: PropsCollage) {
   }, [cuantas, claves, columnas, semilla, conPortada]);
   const deLaLista = conPortada ? lugares.slice(1) : lugares;
 
-  useViaje(lista, claves, columnas, deLaLista);
+  useViaje(lista, claves, columnas, semilla, deLaLista);
+  const apartarse = useApartarse(lista, columnas, filas, deLaLista);
 
   const enSuSitio = ({ x, y, ancho, alto }: Lugar): CSSProperties => ({
     left: `${(x / columnas) * 100}%`,
@@ -86,75 +87,121 @@ interface Caja {
   alto: number;
 }
 
+/** Cómo se ve una cosa al empezar a moverse. */
+interface Partida extends Caja {
+  opacidad: number;
+}
+
+/** Al filtrar, la ropa responde al toque; al revolver, que es de vez en cuando, se luce. */
+const AL_FILTRAR = { duration: 300, easing: "cubic-bezier(0.23, 1, 0.32, 1)" };
+const AL_REVOLVER = { duration: 600, easing: "cubic-bezier(0.3, 1.2, 0.5, 1)" };
+const SIN_MOVERSE = { duration: 200, easing: "ease" };
+
 /** Lo que cambia de sitio viaja hasta el nuevo, y lo que llega aparece. */
-function useViaje(lista: { current: HTMLUListElement | null }, claves: string, columnas: number, lugares: Lugar[]) {
-  const antes = useRef<{ columnas: number; cajas: Map<Element, Caja> } | null>(null);
+function useViaje(
+  lista: { current: HTMLUListElement | null }, claves: string, columnas: number, semilla: number, lugares: Lugar[],
+) {
+  const antes = useRef<{ columnas: number; semilla: number; cajas: Map<Element, Caja> } | null>(null);
   useLayoutEffect(() => {
     const elementos = [...lista.current!.children] as HTMLElement[];
     const previo = antes.current;
-    // Al abrir, o al girar el celular, todo aparece ya en su sitio.
-    const viajan = previo !== null && previo.columnas === columnas && conMovimiento();
     // Se lee todo antes de escribir nada: el navegador mide una sola vez.
     const cajas = new Map(elementos.map((uno) => [uno as Element, cajaDe(uno)]));
-    const partidas = elementos.map((uno) => viajan && partidaDe(uno, previo.cajas.get(uno)));
-    antes.current = { columnas, cajas };
-    for (const [i, uno] of elementos.entries()) {
-      for (const animacion of uno.getAnimations()) animacion.cancel();
-      const partida = partidas[i];
-      if (partida === false || partida === undefined) continue;
+    antes.current = { columnas, semilla, cajas };
+    // Al abrir, o al girar el celular, todo aparece ya en su sitio.
+    const viajan = previo !== null && previo.columnas === columnas;
+    const seMueven = conMovimiento();
+    const revuelto = previo !== null && previo.semilla !== semilla;
+    const partidas = elementos.map((uno) => {
       const llegada = cajas.get(uno)!;
-      if (partida && partida.x === llegada.x && partida.y === llegada.y && partida.ancho === llegada.ancho && partida.alto === llegada.alto)
-        continue;
+      const partida = viajan ? partidaDe(uno, previo.cajas.get(uno), llegada) : { ...llegada, opacidad: 1 };
+      if (seMueven || mismaCaja(partida, llegada)) return partida;
+      return { ...llegada, opacidad: 0 };
+    });
+    for (const [i, uno] of elementos.entries()) {
+      const enCurso = uno.getAnimations();
+      for (const animacion of enCurso) animacion.cancel();
+      const partida = partidas[i]!;
+      const llegada = cajas.get(uno)!;
+      if (mismaCaja(partida, llegada) && partida.opacidad === 1) continue;
       uno.animate(
-        partida
-          ? [
-              {
-                transformOrigin: "0 0",
-                transform: `translate(${partida.x - llegada.x}px, ${partida.y - llegada.y}px) scale(${partida.ancho / llegada.ancho}, ${partida.alto / llegada.alto})`,
-              },
-              { transformOrigin: "0 0", transform: "none" },
-            ]
-          : [{ opacity: 0, transform: "scale(0.6)" }, { opacity: 1, transform: "none" }],
+        [
+          {
+            transformOrigin: "0 0",
+            transform: `translate(${partida.x - llegada.x}px, ${partida.y - llegada.y}px) scale(${partida.ancho / llegada.ancho}, ${partida.alto / llegada.alto})`,
+            opacity: partida.opacidad,
+          },
+          { transformOrigin: "0 0", transform: "none", opacity: 1 },
+        ],
         {
-          duration: 600,
-          delay: Math.min(i, 14) * 18,
-          easing: "cubic-bezier(0.3, 1.2, 0.5, 1)",
+          ...(!seMueven ? SIN_MOVERSE : revuelto ? AL_REVOLVER : AL_FILTRAR),
+          // Lo que ya venía moviéndose sigue sin detenerse.
+          delay: seMueven && revuelto && enCurso.length === 0 ? Math.min(i, 14) * 18 : 0,
           fill: "backwards",
         },
       );
     }
     // Solo al cambiar lo que hay o dónde va: `lugares` sale de lo mismo y conserva su identidad.
-  }, [lista, claves, columnas, lugares]);
+  }, [lista, claves, columnas, semilla, lugares]);
 }
 
 const cajaDe = ({ offsetLeft: x, offsetTop: y, offsetWidth: ancho, offsetHeight: alto }: HTMLElement): Caja => ({
   x, y, ancho, alto,
 });
 
-/** Dónde se veía: si aún viajaba, a mitad de camino. Null si acaba de llegar. */
-function partidaDe(elemento: HTMLElement, caja: Caja | undefined): Caja | null {
-  if (!caja) return null;
-  const { a, d, e, f } = new DOMMatrixReadOnly(getComputedStyle(elemento).transform);
-  return { x: caja.x + e, y: caja.y + f, ancho: caja.ancho * a, alto: caja.alto * d };
+const mismaCaja = (una: Caja, otra: Caja) =>
+  una.x === otra.x && una.y === otra.y && una.ancho === otra.ancho && una.alto === otra.alto;
+
+/** Dónde y cómo se veía: si aún viajaba, a mitad de camino. Lo que acaba de llegar crece un poco desde su centro. */
+function partidaDe(elemento: HTMLElement, caja: Caja | undefined, llegada: Caja): Partida {
+  if (!caja) {
+    const { x, y, ancho, alto } = llegada;
+    return { x: x + ancho * 0.025, y: y + alto * 0.025, ancho: ancho * 0.95, alto: alto * 0.95, opacidad: 0 };
+  }
+  const { transform, opacity } = getComputedStyle(elemento);
+  const { a, d, e, f } = new DOMMatrixReadOnly(transform);
+  return { x: caja.x + e, y: caja.y + f, ancho: caja.ancho * a, alto: caja.alto * d, opacidad: Number(opacity) };
 }
 
+/** Hasta qué distancia del mouse se apartan las fotos, y cuánto como máximo, en píxeles. */
+const ALCANCE = 420;
+const EMPUJE = 12;
+
 /** Con el mouse, las fotos cercanas se apartan un poco. El enlace no se mueve: el toque cae donde se apuntó. */
-const apartarse = {
-  onPointerMove({ currentTarget, target, clientX, clientY, pointerType }: PointerEvent<HTMLElement>) {
-    if (pointerType !== "mouse" || !conMovimiento()) return;
-    const fotos = [...currentTarget.querySelectorAll<HTMLElement>(".prenda .marco")];
-    const cajas = fotos.map((foto) => foto.parentElement!.getBoundingClientRect());
-    for (const [i, foto] of fotos.entries()) {
-      const { left, top, width, height } = cajas[i]!;
-      const x = left + width / 2 - clientX;
-      const y = top + height / 2 - clientY;
-      const distancia = Math.hypot(x, y) || 1;
-      const encima = foto.parentElement!.contains(target as Node);
-      const fuerza = encima ? 0 : Math.max(0, 1 - distancia / 420) * 12;
-      foto.style.translate = fuerza > 0 ? `${(x / distancia) * fuerza}px ${(y / distancia) * fuerza}px` : "";
-    }
-  },
-  onPointerLeave({ currentTarget }: PointerEvent<HTMLElement>) {
-    for (const foto of currentTarget.querySelectorAll<HTMLElement>(".prenda .marco")) foto.style.translate = "";
-  },
-};
+function useApartarse(lista: { current: HTMLUListElement | null }, columnas: number, filas: number, lugares: Lugar[]) {
+  const apartadas = useRef(new Set<HTMLElement>());
+  const cuadro = useRef(0);
+
+  function reponer() {
+    cancelAnimationFrame(cuadro.current);
+    for (const foto of apartadas.current) foto.style.translate = "";
+    apartadas.current.clear();
+  }
+
+  return {
+    onPointerMove({ currentTarget, target, clientX, clientY, pointerType }: PointerEvent<HTMLElement>) {
+      if (pointerType !== "mouse" || !conMovimiento()) return;
+      // El mouse avisa más veces de las que se pinta: basta con la última de cada cuadro.
+      cancelAnimationFrame(cuadro.current);
+      cuadro.current = requestAnimationFrame(() => {
+        if (!lista.current) return;
+        // Se mide solo el collage: el sitio de cada foto dentro de él ya se sabe.
+        const { left, top, width, height } = currentTarget.getBoundingClientRect();
+        for (const [i, cosa] of [...lista.current.children].entries()) {
+          const lugar = lugares[i];
+          const foto = cosa.querySelector<HTMLElement>(".marco");
+          if (!lugar || !foto) continue;
+          const x = left + ((lugar.x + lugar.ancho / 2) / columnas) * width - clientX;
+          const y = top + ((lugar.y + lugar.alto / 2) / filas) * height - clientY;
+          const distancia = Math.hypot(x, y) || 1;
+          if (distancia < ALCANCE && !cosa.contains(target as Node)) {
+            const fuerza = (1 - distancia / ALCANCE) * EMPUJE;
+            foto.style.translate = `${(x / distancia) * fuerza}px ${(y / distancia) * fuerza}px`;
+            apartadas.current.add(foto);
+          } else if (apartadas.current.delete(foto)) foto.style.translate = "";
+        }
+      });
+    },
+    onPointerLeave: reponer,
+  };
+}

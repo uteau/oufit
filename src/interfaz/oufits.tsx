@@ -12,6 +12,7 @@ import { pideOtraPestana } from "./direccion";
 import {
   abrirOufit, cerrarOufit, direccionDeOufit, estaElOufitAbierto, useOufitAbierto,
 } from "./oufit-abierto";
+import { crecerDesdeElOrigen, recordarOrigen } from "./movimiento";
 import { abrirPieza, cerrarPieza, estaLaPiezaAbierta, usePiezaAbierta } from "./pieza-abierta";
 import { Recorte } from "./recorte";
 import { BUSCANDO_EN_TU_CLOSET, conMayuscula, cuantasPiezas, cuantasPrendas, diaDe, nombreConClase } from "./textos";
@@ -262,6 +263,7 @@ function Guardados({ oufits, titulo, alAbrir }: PropsGuardados) {
   function abrir(evento: MouseEvent, id: string) {
     if (pideOtraPestana(evento)) return;
     evento.preventDefault();
+    recordarOrigen(evento.currentTarget.querySelector("img"));
     alAbrir(id);
   }
 
@@ -306,9 +308,13 @@ interface PropsOufitGuardado {
 function OufitGuardado({ oufit, error, alTocar, alBorrar }: PropsOufitGuardado) {
   const dialogo = useDialogo(cerrarOufit);
   const titulo = useRef<HTMLHeadingElement>(null);
+  const contenido = useRef<HTMLDivElement>(null);
+  // Después de abrir el diálogo: antes, la inspo no tiene medidas.
+  useLayoutEffect(() => crecerDesdeElOrigen(contenido.current!.querySelector("img")!), []);
+
   return (
     <dialog {...dialogo} className="detalle" aria-label={`Oufit del ${diaDe(oufit.creadoEn)}`}>
-      <div className="contenido-oufit">
+      <div className="contenido-oufit" ref={contenido}>
         <Oufit oufit={oufit} titulo={titulo} reintento={null} alTocar={alTocar} />
       </div>
       <footer className="barra">
@@ -459,7 +465,10 @@ function Oufit({ oufit, titulo, reintento, alTocar }: PropsOufit) {
       )}
       <Collage
         semilla={numeroDe(oufit.id)}
-        portada={<img className="inspo" src={inspo} alt="La inspo" />}
+        portada={
+          // Mientras llega la inspo completa se ve su miniatura, que suele estar ya en el navegador.
+          <img className="inspo" src={inspo} alt="La inspo" style={{ backgroundImage: `url("${oufit.miniatura}")` }} />
+        }
         cosas={(estado === "listo" ? piezas : []).map((pieza, i) => ({
           clave: String(i),
           contenido: <Pieza pieza={pieza} alTocar={() => alTocar(i)} />,
