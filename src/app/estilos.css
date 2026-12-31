@@ -17,6 +17,8 @@
   --margen: 16px;
   --radio: 4px;
   --titulos: var(--letra-titulos), Georgia, serif;
+  --al-toque: cubic-bezier(0.23, 1, 0.32, 1);
+  --de-hoja: cubic-bezier(0.32, 0.72, 0, 1);
 }
 
 * { box-sizing: border-box; margin: 0; }
@@ -95,10 +97,15 @@ summary { width: fit-content; padding-block: 10px; cursor: pointer; }
 .collage .prenda:hover, .collage .prenda:focus-within { z-index: 1; }
 .collage .prenda > * { position: relative; height: 100%; }
 .collage .marco { position: relative; height: 100%; aspect-ratio: auto; overflow: hidden; border-radius: var(--radio); transition: translate 0.25s ease-out; }
-.collage .marco img { transition: scale 0.3s; }
-.collage :is(a, button):hover img { scale: 1.03; }
+.collage .marco img { transition: scale 0.16s var(--al-toque); }
+/* Al tocar con el dedo, el agrandado se quedaría pegado. */
+@media (hover: hover) and (pointer: fine) {
+  .collage :is(a, button):hover img { scale: 1.03; }
+}
 .collage :is(a, button):active img { scale: 0.97; }
-.inspo { display: block; width: 100%; height: 100%; border-radius: var(--radio); background: var(--suave); object-fit: contain; }
+/* Al abrir un oufit guardado, la inspo crece por encima de las prendas. */
+.portada { z-index: 1; }
+.inspo { display: block; width: 100%; height: 100%; border-radius: var(--radio); background: var(--suave) center / contain no-repeat; object-fit: contain; }
 
 /* Solo lo que el dueño debe saber de una foto: qué le pasa, o en qué se aparta de la inspo. */
 .estado {
@@ -314,7 +321,7 @@ html:has(dialog[open]) { overflow: hidden; }
 .esquina[data-lados="derecha arriba"], .esquina[data-lados="izquierda abajo"] { cursor: nesw-resize; }
 .esquina::before { content: ""; position: absolute; inset: 14px; border: 1px solid var(--papel); background: var(--tinta); }
 
-/* Los filtros suben desde abajo y dejan ver parte del clóset. */
+/* Las hojas suben desde abajo. La de filtros deja ver parte del clóset. */
 .hoja {
   width: 100%;
   max-width: 44rem;
@@ -324,8 +331,13 @@ html:has(dialog[open]) { overflow: hidden; }
   border: 0;
   background: var(--papel);
   color: var(--tinta);
+  transition: translate 0.3s var(--de-hoja), opacity 0.2s ease;
 }
-.hoja::backdrop { background: rgb(0 0 0 / 0.5); }
+.hoja::backdrop { background: rgb(0 0 0 / 0.5); transition: opacity 0.2s ease; }
+@starting-style {
+  .hoja[open] { translate: 0 100%; }
+  .hoja[open]::backdrop { opacity: 0; }
+}
 /* Mientras se filtra, la ropa se ve moverse por encima de la hoja. */
 .de-filtros { max-height: 60dvh; box-shadow: 0 -12px 40px rgb(0 0 0 / 0.45); }
 .de-filtros::backdrop { background: none; }
@@ -386,8 +398,15 @@ html:has(dialog[open]) { overflow: hidden; }
   /* A un lado, para ver el collage entero mientras se filtra. */
   .de-filtros { width: 27rem; height: 100dvh; max-height: none; margin: 0 0 0 auto; }
   .de-filtros .acciones { grid-auto-columns: 1fr; }
+  @starting-style {
+    .de-filtros[open] { translate: 100% 0; }
+  }
 }
 
 @media (prefers-reduced-motion: reduce) {
-  * { transition: none !important; }
+  /* Nada se mueve ni cambia de tamaño; lo que aparece, se aclara. */
+  .collage :is(a, button):is(:hover, :active) img, .boton:active { scale: none; }
+  @starting-style {
+    .hoja[open], .de-filtros[open] { translate: none; opacity: 0; }
+  }
 }
